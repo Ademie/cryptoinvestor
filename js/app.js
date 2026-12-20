@@ -1,4 +1,4 @@
-import { fetchCoinInfo, refreshPrices, sourceName, stats, resetStats } from "./data.js";
+import { fetchCoinInfo, refreshPrices, sourceName, stats, resetStats, RateLimited, coingeckoPausedFor } from "./data.js";
 import { runScreen } from "./pipeline.js";
 import { ACC_PILLARS, SIGNALS, SIGNAL_RULES } from "./accumulation.js";
 import { composite, marketRegime, PILLARS, ratingFor } from "./scoring.js";
@@ -103,6 +103,8 @@ async function load({ quiet = false } = {}) {
     state.regime = { ...marketRegime(state.results, btc, global, universe), btcAbove: btc?.aboveSma200 };
     setStatus("");
     renderFreshness();
+    // CoinGecko was busy and saved prices were used: try again once it's free
+    if (stats.pricesStale) scheduleRetry(coingeckoPausedFor() + 3000);
     state.changes = checkBuyZone(state.results, state.size);
     render();
     renderAlerts();
@@ -110,11 +112,36 @@ async function load({ quiet = false } = {}) {
     loadProfiles();
   } catch (e) {
     console.error(e);
+    if (e instanceof RateLimited || e.message === "Failed to fetch") {
+      // first visit (nothing saved yet) while CoinGecko is busy: wait and retry by itself
+      const wait = (e.waitMs ?? 60_000) + 3000;
+      scheduleRetry(wait);
+      if (!state.results.length) countdown(wait);
+      return;
+    }
     if (quiet && state.results.length) return; // keep showing the last good data
-    setStatus(`Couldn't load prices (${esc(e.message)}). The free data services limit how often they can be asked. Wait a minute, then <button class="btn" onclick="location.reload()">try again</button>.`, true);
+    setStatus(`Couldn't load prices (${esc(e.message)}). <button class="btn" onclick="location.reload()">Try again</button>`, true);
   } finally {
     loading = false;
   }
+}
+
+let retryTimer = null;
+function scheduleRetry(ms) {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => load({ quiet: true }), ms);
+}
+let countdownTimer = null;
+function countdown(ms) {
+  clearInterval(countdownTimer);
+  const end = Date.now() + ms;
+  const tick = () => {
+    const sec = Math.max(0, Math.round((end - Date.now()) / 1000));
+    if (state.results.length || sec === 0) { clearInterval(countdownTimer); return; }
+    setStatus(`<span class="spinner"></span>CoinGecko's free price service is busy (it only allows a few requests a minute). Trying again automatically in ${sec} s…`);
+  };
+  tick();
+  countdownTimer = setInterval(tick, 1000);
 }
 
 // "Prices updated 3 min ago · signals use daily candles through Dec 20 · this load: 1 request"
@@ -133,7 +160,9 @@ function renderFreshness() {
   ].filter(Boolean);
   const f = $("#fresh");
   f.hidden = false;
-  f.innerHTML = `<span class="dot"></span>Live prices, updated ${ago(stats.pricesAt)} · signals use daily closes through ${through}`;
+  f.innerHTML = stats.pricesStale
+    ? `<span class="dot stale"></span>Prices from ${ago(stats.pricesAt)}: CoinGecko is busy, updating automatically in a minute · signals use daily closes through ${through}`
+    : `<span class="dot"></span>Live prices, updated ${ago(stats.pricesAt)} · signals use daily closes through ${through}`;
   $("#updated").textContent =
     `Prices updated ${ago(stats.pricesAt)} (CoinGecko, refreshed every 10 minutes). ` +
     `Signals use daily closes through ${through} (${sourceName()}, new candle once a day). ` +
@@ -148,7 +177,7 @@ const scored = () => {
     .sort((a, b) => (acc ? SIG_ORDER[a.acc.signal] - SIG_ORDER[b.acc.signal] : 0) || b.score - a.score);
 };
 
-// Socials and code activity for the coins on the shortlist, one request every 3 s
+// Socials and code activity for the coins on the shortlist, one request every 8 s
 // (CoinGecko's free tier is rate-limited). Clicking a coin fetches its own right away.
 let profileRun = 0;
 async function loadProfiles() {
@@ -160,8 +189,12 @@ async function loadProfiles() {
       state.info[id] = await fetchCoinInfo(id);
       renderPicks();
       if (state.selected === id) renderProfile();
-    } catch { /* rate-limited: skip, it loads on click */ }
-    await new Promise((res) => setTimeout(res, 3000));
+    } catch {
+      return; // CoinGecko busy: stop here, the rest load on the next check
+    }
+    // slow on purpose: CoinGecko's free tier allows only a few requests a minute,
+    // and prices must always get through first
+    await new Promise((res) => setTimeout(res, 8000));
   }
 }
 async function ensureProfile(id) {
@@ -345,7 +378,13 @@ function renderProfile() {
   if (!el || !state.selected) return;
   const i = state.info[state.selected];
   if (!i) return;
-  if (i.error) { el.innerHTML = `<span class="muted">Couldn't load project links right now (the free data service is busy). Try again in a minute.</span>`; return; }
+  if (i.error) {
+    el.innerHTML = `<span class="muted">Project links will appear in a minute: CoinGecko's free service is busy.</span>`;
+    delete state.info[state.selected]; // allow a retry
+    const id = state.selected;
+    setTimeout(() => { if (state.selected === id) ensureProfile(id); }, coingeckoPausedFor() + 3000);
+    return;
+  }
   const link = (href, label, cls = "") => (href ? `<a class="chip ${cls}" href="${esc(href)}" target="_blank" rel="noopener">${label}</a>` : "");
   const buildTxt = !i.lastPush
     ? `<span class="muted small">No public code on GitHub to track. Not unusual for exchange tokens and memecoins.</span>`

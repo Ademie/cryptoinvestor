@@ -232,3 +232,4 @@ li.con .mark { color: var(--bad); }
 /* freshness line */
 .fresh { font-size: 13px; color: var(--text-secondary); margin: -8px 0 16px; display: flex; align-items: center; gap: 8px; }
 .fresh .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good-bar); flex-shrink: 0; }
+.fresh .dot.stale { background: var(--warn-bar); }

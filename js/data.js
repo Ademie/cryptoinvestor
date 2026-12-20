@@ -3,16 +3,21 @@
 //  - Daily candles: Gate.io (Binance as backup). A daily candle only closes once a
 //    day, so history is kept in the browser's database and only the missing days
 //    are downloaded: once per coin per day, a few candles each.
-//  - Project links: CoinGecko + GitHub, once a day per coin, only when shown.
+//  - Project links: CoinGecko + GitHub, every 3 days per coin, only when shown.
+//
+// CoinGecko's free tier allows only a few requests a minute per network, and its
+// "too many requests" reply is unreadable to browsers ("Failed to fetch"). So all
+// CoinGecko calls are queued and spaced out, a refusal pauses CoinGecko for a
+// minute, and saved data is used meanwhile instead of failing.
 
 import * as store from "./store.js";
 
 const CG = "https://api.coingecko.com/api/v3";
 const MIN = 60_000, DAY = 86_400_000;
-const TTL = { prices: 10 * MIN, global: 30 * MIN, info: DAY, unlisted: 7 * DAY, source: DAY, recheck: 10 * MIN };
+const TTL = { prices: 10 * MIN, global: 30 * MIN, info: 3 * DAY, unlisted: 7 * DAY, source: DAY, recheck: 10 * MIN };
 
 // What this page load actually downloaded (shown under "Advanced").
-export const stats = { requests: 0, candlesFromCache: 0, candlesUpdated: 0, candlesFull: 0, pricesAt: null, candlesThrough: null };
+export const stats = { requests: 0, candlesFromCache: 0, candlesUpdated: 0, candlesFull: 0, pricesAt: null, pricesStale: false, candlesThrough: null };
 export function resetStats() {
   Object.assign(stats, { requests: 0, candlesFromCache: 0, candlesUpdated: 0, candlesFull: 0 });
 }
@@ -22,14 +27,59 @@ try {
   Object.keys(globalThis.localStorage ?? {}).filter((k) => k.startsWith("cx:")).forEach((k) => localStorage.removeItem(k));
 } catch { /* not available */ }
 
-// Value from the store if younger than ttl, else load and save it.
+// Value from the store if younger than ttl, else load and save it. If loading
+// fails and something was saved before, return that (marked stale) instead.
 async function cached(key, ttl, load) {
   const rec = await store.get(key);
   if (rec && Date.now() - rec.t < ttl) return rec;
-  const v = await load();
-  const fresh = { t: Date.now(), v };
-  await store.set(key, fresh);
-  return fresh;
+  try {
+    const v = await load();
+    const fresh = { t: Date.now(), v };
+    await store.set(key, fresh);
+    return fresh;
+  } catch (e) {
+    if (rec) return { ...rec, stale: true };
+    throw e;
+  }
+}
+
+// ---- CoinGecko request queue ----
+const CG_GAP = 3000;          // at least 3 s between CoinGecko requests
+const CG_PAUSE = 70_000;      // after a refusal, leave CoinGecko alone for 70 s
+let cgQueue = Promise.resolve();
+let cgLast = 0;
+const pausedUntil = () => {
+  try { return +(localStorage.getItem("cg-paused-until") || 0); } catch { return 0; }
+};
+export const coingeckoPausedFor = () => Math.max(0, pausedUntil() - Date.now());
+
+export class RateLimited extends Error {
+  constructor(waitMs) {
+    super("CoinGecko is busy (free-tier rate limit)");
+    this.waitMs = waitMs;
+  }
+}
+
+function cgGet(path) {
+  const run = async () => {
+    if (coingeckoPausedFor() > 0) throw new RateLimited(coingeckoPausedFor());
+    const wait = cgLast + CG_GAP - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    cgLast = Date.now();
+    try {
+      return await getJSON(`${CG}${path}`);
+    } catch (e) {
+      // 429, or a network-level failure (how browsers see CoinGecko's 429)
+      if (!e.status || e.status === 429) {
+        try { localStorage.setItem("cg-paused-until", String(Date.now() + CG_PAUSE)); } catch { /* ignore */ }
+        throw new RateLimited(CG_PAUSE);
+      }
+      throw e;
+    }
+  };
+  const p = cgQueue.then(run, run);
+  cgQueue = p.catch(() => {});
+  return p;
 }
 
 // Forget prices so the next load fetches them again (candle history is kept:
@@ -74,17 +124,18 @@ export function isExcluded(coin) {
 export async function fetchUniverse(count) {
   const rec = await cached(`universe:${count}`, TTL.prices, async () => {
     const per = Math.min(250, count + 40);
-    const rows = await getJSON(
-      `${CG}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=${per}&page=1&sparkline=false&price_change_percentage=24h,7d,30d,1y`
+    const rows = await cgGet(
+      `/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=${per}&page=1&sparkline=false&price_change_percentage=24h,7d,30d,1y`
     );
     return rows.filter((c) => !isExcluded(c)).slice(0, count);
   });
   stats.pricesAt = rec.t;
+  stats.pricesStale = !!rec.stale;
   return rec.v;
 }
 
 export async function fetchGlobal() {
-  return (await cached("global", TTL.global, async () => (await getJSON(`${CG}/global`)).data)).v;
+  return (await cached("global", TTL.global, async () => (await cgGet("/global")).data)).v;
 }
 
 // Candle sources, tried in order. The first one that answers for BTC is used for
@@ -230,8 +281,8 @@ export async function fetchCoinInfo(id) {
   return (await cached(`info:${id}`, TTL.info, () => loadCoinInfo(id))).v;
 }
 async function loadCoinInfo(id) {
-  const d = await getJSON(
-    `${CG}/coins/${encodeURIComponent(id)}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=true&sparkline=false`
+  const d = await cgGet(
+    `/coins/${encodeURIComponent(id)}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=true&sparkline=false`
   );
   const L = d.links || {};
   const first = (a) => (Array.isArray(a) ? a.find((x) => x && x.trim()) : a) || null;
