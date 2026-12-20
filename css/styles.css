@@ -162,7 +162,6 @@ input[type="search"], select { font: inherit; color: var(--text-primary); backgr
 .tile-note { font-size: 11px; color: var(--text-secondary); }
 .prose ol { padding-left: 20px; }
 .prose li { margin-bottom: 6px; }
-.sheet { width: 100%; border-radius: 10px; margin: 6px 0 16px; }
 
 @media (max-width: 560px) {
   main { padding-top: 24px; }
