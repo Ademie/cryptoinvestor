@@ -22,6 +22,18 @@ if (!globalThis.localStorage) {
 }
 
 export const readJSON = (f, fallback = null) => (existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : fallback);
+
+// Market-data cache on disk (the browser uses IndexedDB). Keeps candle history
+// between hourly runs, so each run downloads only new days.
+const CACHE = join(DIR, "cache.json");
+const kv = new Map(Object.entries((() => { try { return readJSON(CACHE, {}); } catch { return {}; } })()));
+let dirty = false;
+globalThis.__kvStore = {
+  get: (k) => kv.get(k),
+  set: (k, v) => { kv.set(k, v); dirty = true; },
+  delete: (k) => { dirty = kv.delete(k) || dirty; },
+};
+process.on("exit", () => { if (dirty) writeFileSync(CACHE, JSON.stringify(Object.fromEntries(kv))); });
 export function writeJSON(f, v, privateFile = false) {
   writeFileSync(f, JSON.stringify(v, null, 2));
   if (privateFile) chmodSync(f, 0o600);

@@ -2,6 +2,7 @@
 telegram/config.json
 telegram/state.json
 telegram/alerts.log
+telegram/cache.json
 
 # local tooling
 .claude/

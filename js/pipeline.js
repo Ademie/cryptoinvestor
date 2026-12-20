@@ -20,6 +20,9 @@ export async function runScreen(size, onProgress = () => {}) {
     if (historicalVol(bars.map((b) => b.c), 365) < 12) return { skip: coin, why: "pegged to a stable asset" };
     const r = analyseCoin(coin, bars, btcBars);
     r.acc = analyseAccumulation(coin, bars);
+    // signals use closed daily candles; the price shown is CoinGecko's live price
+    r.closePrice = r.price;
+    r.price = coin.current_price ?? r.price;
     return r;
   });
   const results = analysed.filter((r) => r && r.coin && !r.skip);

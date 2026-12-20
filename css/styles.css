@@ -228,3 +228,7 @@ li.con .mark { color: var(--bad); }
 .new { font-size: 10px; font-weight: 700; letter-spacing: .05em; background: var(--good-bar); color: #fff; border-radius: 4px; padding: 1px 5px; vertical-align: 2px; }
 .alert-log { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; font-size: 14px; }
 .alert-log a { color: var(--text-primary); }
+
+/* freshness line */
+.fresh { font-size: 13px; color: var(--text-secondary); margin: -8px 0 16px; display: flex; align-items: center; gap: 8px; }
+.fresh .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good-bar); flex-shrink: 0; }

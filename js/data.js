@@ -1,9 +1,43 @@
-// Market data: CoinGecko for the coin universe (market cap ranking), Binance public
-// market-data endpoints for daily OHLCV candles. No API keys needed.
-// Responses are cached in localStorage so reloads don't hit rate limits.
+// Market data, downloaded as little as possible. No API keys needed.
+//  - Coin list + live prices: CoinGecko, one request, refreshed every 10 minutes.
+//  - Daily candles: Gate.io (Binance as backup). A daily candle only closes once a
+//    day, so history is kept in the browser's database and only the missing days
+//    are downloaded: once per coin per day, a few candles each.
+//  - Project links: CoinGecko + GitHub, once a day per coin, only when shown.
+
+import * as store from "./store.js";
 
 const CG = "https://api.coingecko.com/api/v3";
-const CACHE_MINUTES = 60;
+const MIN = 60_000, DAY = 86_400_000;
+const TTL = { prices: 10 * MIN, global: 30 * MIN, info: DAY, unlisted: 7 * DAY, source: DAY, recheck: 10 * MIN };
+
+// What this page load actually downloaded (shown under "Advanced").
+export const stats = { requests: 0, candlesFromCache: 0, candlesUpdated: 0, candlesFull: 0, pricesAt: null, candlesThrough: null };
+export function resetStats() {
+  Object.assign(stats, { requests: 0, candlesFromCache: 0, candlesUpdated: 0, candlesFull: 0 });
+}
+
+// One-time cleanup: older versions cached everything in localStorage.
+try {
+  Object.keys(globalThis.localStorage ?? {}).filter((k) => k.startsWith("cx:")).forEach((k) => localStorage.removeItem(k));
+} catch { /* not available */ }
+
+// Value from the store if younger than ttl, else load and save it.
+async function cached(key, ttl, load) {
+  const rec = await store.get(key);
+  if (rec && Date.now() - rec.t < ttl) return rec;
+  const v = await load();
+  const fresh = { t: Date.now(), v };
+  await store.set(key, fresh);
+  return fresh;
+}
+
+// Forget prices so the next load fetches them again (candle history is kept:
+// it only ever grows by new days).
+export async function refreshPrices() {
+  for (const k of ["global", "universe:25", "universe:50", "universe:100"]) await store.del(k);
+}
+export const clearCache = refreshPrices;
 
 // Stablecoins, wrapped, staked and bridged tokens: they track another asset, so
 // ranking them as "investments" is meaningless.
@@ -17,30 +51,8 @@ const EXCLUDE_SYMBOLS = new Set([
 ]);
 const EXCLUDE_ID_PATTERN = /(wrapped|bridged|staked|liquid-staking|-usd$|usd-coin|stablecoin|tether-gold)/i;
 
-function cacheGet(key) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const { t, v } = JSON.parse(raw);
-    if (Date.now() - t > CACHE_MINUTES * 60_000) return null;
-    return v;
-  } catch {
-    return null;
-  }
-}
-function cacheSet(key, v) {
-  try {
-    localStorage.setItem(key, JSON.stringify({ t: Date.now(), v }));
-  } catch {
-    // storage full: drop old entries and carry on without caching
-    Object.keys(localStorage).filter((k) => k.startsWith("cx:")).forEach((k) => localStorage.removeItem(k));
-  }
-}
-export function clearCache() {
-  Object.keys(localStorage).filter((k) => k.startsWith("cx:")).forEach((k) => localStorage.removeItem(k));
-}
-
 async function getJSON(url) {
+  stats.requests++;
   const res = await fetch(url);
   if (!res.ok) {
     const err = new Error(`HTTP ${res.status} for ${url}`);
@@ -58,46 +70,40 @@ export function isExcluded(coin) {
   );
 }
 
-// Top coins by market cap (asks for extra so we still have enough after exclusions)
+// Top coins by market cap, with live prices (asks for extra to cover exclusions)
 export async function fetchUniverse(count) {
-  const key = `cx:universe:${count}`;
-  const cached = cacheGet(key);
-  if (cached) return cached;
-  const per = Math.min(250, count + 40);
-  const rows = await getJSON(
-    `${CG}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=${per}&page=1&sparkline=false&price_change_percentage=24h,7d,30d,1y`
-  );
-  const coins = rows.filter((c) => !isExcluded(c)).slice(0, count);
-  cacheSet(key, coins);
-  return coins;
+  const rec = await cached(`universe:${count}`, TTL.prices, async () => {
+    const per = Math.min(250, count + 40);
+    const rows = await getJSON(
+      `${CG}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=${per}&page=1&sparkline=false&price_change_percentage=24h,7d,30d,1y`
+    );
+    return rows.filter((c) => !isExcluded(c)).slice(0, count);
+  });
+  stats.pricesAt = rec.t;
+  return rec.v;
 }
 
 export async function fetchGlobal() {
-  const key = "cx:global";
-  const cached = cacheGet(key);
-  if (cached) return cached;
-  const g = (await getJSON(`${CG}/global`)).data;
-  cacheSet(key, g);
-  return g;
+  return (await cached("global", TTL.global, async () => (await getJSON(`${CG}/global`)).data)).v;
 }
 
 // Candle sources, tried in order. The first one that answers for BTC is used for
 // every coin (Binance is geo-blocked in some countries, so Gate.io comes first).
 const SOURCES = [
   {
-    name: "Gate.io",
-    url: (s) => `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${s}_USDT&interval=1d&limit=1000`,
+    id: "gate", name: "Gate.io",
+    url: (s, n = 1000) => `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${s}_USDT&interval=1d&limit=${n}`,
     // [t(sec), quote vol, close, high, low, open, base vol, window_closed]
     parse: (rows) => rows.filter((r) => r[7] === "true" || r[7] === true).map((r) => ({ t: +r[0] * 1000, o: +r[5], h: +r[3], l: +r[4], c: +r[2], v: +r[1] })),
   },
   {
-    name: "Binance",
-    url: (s) => `https://data-api.binance.vision/api/v3/klines?symbol=${s}USDT&interval=1d&limit=1000`,
+    id: "binance-vision", name: "Binance",
+    url: (s, n = 1000) => `https://data-api.binance.vision/api/v3/klines?symbol=${s}USDT&interval=1d&limit=${n}`,
     parse: (rows) => rows.filter((r) => r[6] < Date.now()).map((r) => ({ t: r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[7] })),
   },
   {
-    name: "Binance",
-    url: (s) => `https://api.binance.com/api/v3/klines?symbol=${s}USDT&interval=1d&limit=1000`,
+    id: "binance", name: "Binance",
+    url: (s, n = 1000) => `https://api.binance.com/api/v3/klines?symbol=${s}USDT&interval=1d&limit=${n}`,
     parse: (rows) => rows.filter((r) => r[6] < Date.now()).map((r) => ({ t: r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[7] })),
   },
 ];
@@ -105,6 +111,7 @@ let activeSource = null;
 export const sourceName = () => activeSource?.name ?? "—";
 
 async function getJSONTimeout(url, ms = 12000) {
+  stats.requests++;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
   try {
@@ -122,12 +129,21 @@ async function getJSONTimeout(url, ms = 12000) {
 
 // Use the first source that answers, tried one at a time. Gate.io goes first: it
 // works where Binance is blocked, and stalled Binance requests can hold up others.
+// The working source is remembered for a day, so normal loads skip this check.
 async function pickSource() {
   if (activeSource) return activeSource;
+  const saved = await store.get("source");
+  if (saved && Date.now() - saved.t < TTL.source) {
+    const src = SOURCES.find((x) => x.id === saved.v);
+    if (src) return (activeSource = src);
+  }
   for (const src of SOURCES) {
     try {
-      const rows = await getJSONTimeout(src.url("BTC"), 15000);
-      if (Array.isArray(rows) && rows.length) return (activeSource = src);
+      const rows = await getJSONTimeout(src.url("BTC", 2), 15000);
+      if (Array.isArray(rows) && rows.length) {
+        await store.set("source", { t: Date.now(), v: src.id });
+        return (activeSource = src);
+      }
     } catch (e) {
       console.debug(`price source ${src.name} unavailable: ${e.message}`);
     }
@@ -135,25 +151,59 @@ async function pickSource() {
   throw new Error("no candle data source is reachable (Gate.io and Binance both failed)");
 }
 
+// Open time (UTC midnight) of the most recent daily candle that has closed.
+const lastClosedOpen = () => Math.floor(Date.now() / DAY) * DAY - DAY;
+
 // Daily candles (up to 1000 days ≈ 2.7 years). Returns [{t,o,h,l,c,v}] or null if
-// the exchange doesn't list the coin.
+// the exchange doesn't list the coin. Downloads only the days not stored yet.
 export async function fetchDaily(symbol) {
   const src = await pickSource();
   const sym = symbol.toUpperCase();
-  const key = `cx:k:${src.name}:${sym}`;
-  const cached = cacheGet(key);
-  if (cached !== null) return cached.bars;
+  const key = `candles:${src.id}:${sym}`;
+  const rec = await store.get(key); // { bars, checked }
+  const want = lastClosedOpen();
+
+  if (rec && rec.bars === null && Date.now() - rec.checked < (rec.retryIn ?? TTL.unlisted)) return null;
+  const have = rec?.bars?.length ? rec.bars[rec.bars.length - 1].t : null;
+  const upToDate = have !== null && (have >= want || Date.now() - rec.checked < TTL.recheck);
+  if (upToDate) {
+    stats.candlesFromCache++;
+    noteThrough(have);
+    return rec.bars;
+  }
+
   try {
-    const bars = src.parse(await getJSONTimeout(src.url(sym)));
-    cacheSet(key, { bars });
+    let bars;
+    if (have !== null && (want - have) / DAY < 900) {
+      // only the missing days, plus a little overlap
+      const fresh = src.parse(await getJSONTimeout(src.url(sym, Math.round((want - have) / DAY) + 3)));
+      const byTime = new Map(rec.bars.map((b) => [b.t, b]));
+      for (const b of fresh) byTime.set(b.t, b);
+      bars = [...byTime.values()].sort((x, y) => x.t - y.t).slice(-1000);
+      stats.candlesUpdated++;
+    } else {
+      bars = src.parse(await getJSONTimeout(src.url(sym)));
+      stats.candlesFull++;
+    }
+    await store.set(key, { bars, checked: Date.now() });
+    if (bars.length) noteThrough(bars[bars.length - 1].t);
     return bars;
   } catch (e) {
     if (e.status === 400 || e.status === 404) {
-      cacheSet(key, { bars: null });
+      await store.set(key, { bars: null, checked: Date.now() });
       return null;
     }
-    throw e;
+    if (sym === "BTC") { await store.del("source"); throw e; } // re-check sources next time
+    if (rec?.bars?.length) return rec.bars; // offline or rate-limited: use what we have
+    // The source works (BTC loaded), so a coin that fails with no history is almost
+    // always not listed there (Gate.io's "not found" reply is unreadable to browsers).
+    // Try it again tomorrow rather than on every load.
+    await store.set(key, { bars: null, checked: Date.now(), retryIn: DAY });
+    return null;
   }
+}
+function noteThrough(t) {
+  if (!stats.candlesThrough || t > stats.candlesThrough) stats.candlesThrough = t;
 }
 
 // Run async tasks with a concurrency cap
@@ -175,14 +225,11 @@ export async function pool(items, limit, fn) {
 }
 
 // Project profile: description, socials and GitHub activity (CoinGecko /coins/{id}).
-// Fetched only when needed and cached for 24 hours: the free API is rate-limited.
-const INFO_MINUTES = 24 * 60;
+// Fetched only when shown, and kept for 24 hours.
 export async function fetchCoinInfo(id) {
-  const key = `cx:info:${id}`;
-  try {
-    const raw = JSON.parse(localStorage.getItem(key) || "null");
-    if (raw && Date.now() - raw.t < INFO_MINUTES * 60_000) return raw.v;
-  } catch { /* ignore */ }
+  return (await cached(`info:${id}`, TTL.info, () => loadCoinInfo(id))).v;
+}
+async function loadCoinInfo(id) {
   const d = await getJSON(
     `${CG}/coins/${encodeURIComponent(id)}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=true&sparkline=false`
   );
@@ -201,7 +248,6 @@ export async function fetchCoinInfo(id) {
     stars: null,
   };
   if (info.github) Object.assign(info, await fetchGithubActivity(info.github).catch(() => ({})));
-  try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), v: info })); } catch { /* full */ }
   return info;
 }
 

@@ -19,6 +19,7 @@
     </header>
 
     <div id="status" class="status" hidden></div>
+    <p id="fresh" class="fresh" hidden></p>
 
     <!-- buy-zone changes since the last check -->
     <section id="alerts" class="card alerts" hidden></section>
@@ -62,7 +63,7 @@
             <label>Coins to check
               <select id="size"><option value="25">Top 25</option><option value="50">Top 50</option><option value="100">Top 100</option></select>
             </label>
-            <button id="refresh" class="btn">Refresh data</button>
+            <button id="refresh" class="btn">Refresh prices now</button>
           </div>
           <div id="weights-wrap"><h3>What counts most in the trend score</h3>
           <div id="weights" class="weights"></div></div>
@@ -72,7 +73,7 @@
       </details>
       <details>
         <summary>Alert history</summary>
-        <div class="adv-body"><p class="muted small">Coins that entered or left the buy zone. The page re-checks every hour while it's open, and on every visit.</p><ul id="alert-log" class="alert-log"></ul></div>
+        <div class="adv-body"><p class="muted small">Coins that entered or left the buy zone. The page re-checks every 10 minutes while it's open, and on every visit.</p><ul id="alert-log" class="alert-log"></ul></div>
       </details>
       <details>
         <summary>How the signals work</summary>

@@ -1,4 +1,4 @@
-import { fetchCoinInfo, clearCache, sourceName } from "./data.js";
+import { fetchCoinInfo, refreshPrices, sourceName, stats, resetStats } from "./data.js";
 import { runScreen } from "./pipeline.js";
 import { ACC_PILLARS, SIGNALS, SIGNAL_RULES } from "./accumulation.js";
 import { composite, marketRegime, PILLARS, ratingFor } from "./scoring.js";
@@ -87,17 +87,22 @@ function setStatus(msg, isError = false) {
   s.hidden = !msg;
 }
 
-async function load() {
-  setStatus(`<span class="spinner"></span>Checking the top ${state.size} coins…`);
+let loading = false;
+async function load({ quiet = false } = {}) {
+  if (loading) return;
+  loading = true;
+  resetStats();
+  if (!quiet || !state.results.length) setStatus(`<span class="spinner"></span>Checking the top ${state.size} coins…`);
   try {
-    const { universe, global, results, skipped } = await runScreen(state.size, (done, total) =>
-      setStatus(`<span class="spinner"></span>Checking coins… ${done} of ${total}`));
+    const { universe, global, results, skipped } = await runScreen(state.size, (done, total) => {
+      if (!quiet || !state.results.length) setStatus(`<span class="spinner"></span>Checking coins… ${done} of ${total}`);
+    });
     state.results = results;
     state.skipped = skipped;
     const btc = state.results.find((r) => r.coin.symbol.toLowerCase() === "btc");
     state.regime = { ...marketRegime(state.results, btc, global, universe), btcAbove: btc?.aboveSma200 };
     setStatus("");
-    $("#updated").textContent = `Updated ${new Date().toLocaleString()}. Prices from ${sourceName()}, rankings from CoinGecko. Saved for 60 minutes.`;
+    renderFreshness();
     state.changes = checkBuyZone(state.results, state.size);
     render();
     renderAlerts();
@@ -105,8 +110,34 @@ async function load() {
     loadProfiles();
   } catch (e) {
     console.error(e);
+    if (quiet && state.results.length) return; // keep showing the last good data
     setStatus(`Couldn't load prices (${esc(e.message)}). The free data services limit how often they can be asked. Wait a minute, then <button class="btn" onclick="location.reload()">try again</button>.`, true);
+  } finally {
+    loading = false;
   }
+}
+
+// "Prices updated 3 min ago · signals use daily candles through Dec 20 · this load: 1 request"
+function renderFreshness() {
+  const ago = (t) => {
+    const m = Math.round((Date.now() - t) / 60000);
+    return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+  };
+  const through = stats.candlesThrough
+    ? new Date(stats.candlesThrough).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })
+    : "—";
+  const parts = [
+    stats.candlesFromCache && `${stats.candlesFromCache} ${stats.candlesFromCache === 1 ? "coin's" : "coins'"} history from this browser`,
+    stats.candlesUpdated && `${stats.candlesUpdated} updated with the latest days`,
+    stats.candlesFull && `${stats.candlesFull} downloaded in full`,
+  ].filter(Boolean);
+  const f = $("#fresh");
+  f.hidden = false;
+  f.innerHTML = `<span class="dot"></span>Live prices, updated ${ago(stats.pricesAt)} · signals use daily closes through ${through}`;
+  $("#updated").textContent =
+    `Prices updated ${ago(stats.pricesAt)} (CoinGecko, refreshed every 10 minutes). ` +
+    `Signals use daily closes through ${through} (${sourceName()}, new candle once a day). ` +
+    `This check: ${stats.requests} network request${stats.requests === 1 ? "" : "s"}; ${parts.join(", ")}.`;
 }
 
 const SIG_ORDER = { buy: 0, watch: 1, avoid: 2 };
@@ -464,7 +495,7 @@ $("#acc-rules").innerHTML = SIGNAL_RULES.map((t) => `<li>${esc(t)}</li>`).join("
 $("#size").value = state.size;
 $("#size").onchange = (e) => { state.size = +e.target.value; localStorage.setItem("cx-size", state.size); load(); };
 $("#search").oninput = (e) => { state.filter = e.target.value; renderList(); };
-$("#refresh").onclick = () => { clearCache(); load(); };
+$("#refresh").onclick = async () => { await refreshPrices(); load(); };
 
 // TradingView's free "Advanced Chart" embed: live price, no account or key needed
 function mountLiveChart() {
@@ -490,8 +521,16 @@ function mountLiveChart() {
 
 mountLiveChart();
 renderBell();
-// re-check hourly while the page is open (prices are cached for 60 minutes)
-setInterval(load, 61 * 60 * 1000);
+// re-check every 10 minutes while the page is open: one small price request,
+// plus a few candles per coin once a day when the new daily candle closes
+setInterval(() => load({ quiet: true }), 10 * 60 * 1000);
+// when you come back to a tab that's been in the background, catch up
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && stats.pricesAt && Date.now() - stats.pricesAt > 10 * 60 * 1000) load({ quiet: true });
+});
+
+// cache the page's own files so it opens instantly (see sw.js)
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 renderMode();
 renderWeights();
 load();
