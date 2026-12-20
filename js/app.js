@@ -1,0 +1,497 @@
+import { fetchCoinInfo, clearCache, sourceName } from "./data.js";
+import { runScreen } from "./pipeline.js";
+import { ACC_PILLARS, SIGNALS, SIGNAL_RULES } from "./accumulation.js";
+import { composite, marketRegime, PILLARS, ratingFor } from "./scoring.js";
+import { priceChart, fmtPrice } from "./chart.js";
+import { checkBuyZone, notifyEntered, alertsOn, alertsSupported, enableAlerts, disableAlerts, alertLog, recentEntries } from "./alerts.js";
+
+const $ = (s) => document.querySelector(s);
+const defaultWeights = () => Object.fromEntries(PILLARS.map((p) => [p.key, p.weight]));
+const state = {
+  size: +(localStorage.getItem("cx-size") || 50),
+  weights: JSON.parse(localStorage.getItem("cx-weights") || "null") || defaultWeights(),
+  results: [],
+  skipped: [],
+  regime: null,
+  selected: null,
+  filter: "",
+  mode: localStorage.getItem("cx-mode") || "accumulate",
+  info: {},
+};
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------------------------------------------------------------- plain-English text
+
+// What each check means in everyday words, when it's strong and when it's weak.
+const PHRASES = {
+  trend: {
+    good: "it's in a steady uptrend",
+    bad: "it's still in a downtrend",
+  },
+  momentum: {
+    good: (r) => (r.relStrength > 5 ? "it's been beating Bitcoin lately" : "it's gaining strength"),
+    bad: (r) => (r.relStrength < -10 ? "it's been lagging Bitcoin" : "it's losing steam"),
+  },
+  value: {
+    good: "the price isn't overheated yet",
+    bad: "the price has already run up a lot",
+  },
+  flow: {
+    good: "buyers are stepping in on rising volume",
+    bad: "buying volume is fading",
+  },
+  quality: {
+    good: "its gains have been steadier than most coins'",
+    bad: "it's very volatile, with big past drops",
+  },
+};
+const phrase = (key, kind, r) => {
+  const p = PHRASES[key][kind];
+  return typeof p === "function" ? p(r) : p;
+};
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function reasonFor(r) {
+  const ranked = PILLARS.map((p) => ({ key: p.key, v: r.pillars[p.key] })).sort((a, b) => b.v - a.v);
+  const strengths = ranked.filter((p) => p.v >= 60).slice(0, 2).map((p) => phrase(p.key, "good", r));
+  const weakest = ranked[ranked.length - 1];
+  const caution = weakest.v < 45 ? phrase(weakest.key, "bad", r) : null;
+  let text = strengths.length
+    ? `${cap(strengths.join(", and "))}.`
+    : "Nothing stands out strongly either way.";
+  if (caution) text += ` Watch out: ${caution}.`;
+  return text;
+}
+
+function marketVerdict(g) {
+  const btcUp = g.btcAbove;
+  const b = g.breadth ?? 0;
+  if (btcUp && g.btcGolden && b >= 50 && b <= 80)
+    return { tone: "good", title: "The market looks healthy", body: `Bitcoin is above its long-term average and ${b.toFixed(0)}% of the coins checked are in uptrends. This is what the early-to-middle part of a bull run usually looks like.` };
+  if (btcUp && b > 80)
+    return { tone: "warn", title: "The market is running hot", body: `${b.toFixed(0)}% of coins are in uptrends. That's a lot. Rallies this broad have often been near a peak, so chasing big moves now carries more risk.` };
+  if (btcUp)
+    return { tone: "ok", title: "Bitcoin is leading, but most coins aren't following yet", body: `Bitcoin is above its long-term average, but only ${b.toFixed(0)}% of other coins are. Bull runs usually start with Bitcoin, then spread to other coins.` };
+  if (b < 20)
+    return { tone: "bad", title: "The market is in a deep slump", body: `Bitcoin is below its long-term average and only ${b.toFixed(0)}% of coins are in uptrends. Prices are low, but there's no sign yet that a bull run has started.` };
+  return { tone: "bad", title: "The market is in a downtrend", body: `Bitcoin is below its long-term average and ${b.toFixed(0)}% of coins are in uptrends. The trend signals haven't confirmed a new bull run yet.` };
+}
+
+// ---------------------------------------------------------------- data
+
+function setStatus(msg, isError = false) {
+  const s = $("#status");
+  s.innerHTML = msg;
+  s.className = isError ? "status error" : "status";
+  s.hidden = !msg;
+}
+
+async function load() {
+  setStatus(`<span class="spinner"></span>Checking the top ${state.size} coins…`);
+  try {
+    const { universe, global, results, skipped } = await runScreen(state.size, (done, total) =>
+      setStatus(`<span class="spinner"></span>Checking coins… ${done} of ${total}`));
+    state.results = results;
+    state.skipped = skipped;
+    const btc = state.results.find((r) => r.coin.symbol.toLowerCase() === "btc");
+    state.regime = { ...marketRegime(state.results, btc, global, universe), btcAbove: btc?.aboveSma200 };
+    setStatus("");
+    $("#updated").textContent = `Updated ${new Date().toLocaleString()}. Prices from ${sourceName()}, rankings from CoinGecko. Saved for 60 minutes.`;
+    state.changes = checkBuyZone(state.results, state.size);
+    render();
+    renderAlerts();
+    notifyEntered(state.changes.entered, (id) => { state.mode = "accumulate"; select(id, false); });
+    loadProfiles();
+  } catch (e) {
+    console.error(e);
+    setStatus(`Couldn't load prices (${esc(e.message)}). The free data services limit how often they can be asked. Wait a minute, then <button class="btn" onclick="location.reload()">try again</button>.`, true);
+  }
+}
+
+const SIG_ORDER = { buy: 0, watch: 1, avoid: 2 };
+const scored = () => {
+  const acc = state.mode === "accumulate";
+  return state.results
+    .map((r) => ({ ...r, score: acc ? r.acc.score : composite(r.pillars, state.weights) }))
+    .sort((a, b) => (acc ? SIG_ORDER[a.acc.signal] - SIG_ORDER[b.acc.signal] : 0) || b.score - a.score);
+};
+
+// Socials and code activity for the coins on the shortlist, one request every 3 s
+// (CoinGecko's free tier is rate-limited). Clicking a coin fetches its own right away.
+let profileRun = 0;
+async function loadProfiles() {
+  const run = ++profileRun;
+  const ids = shortlist().map((r) => r.coin.id).filter((id) => !state.info[id]);
+  for (const id of ids) {
+    if (run !== profileRun) return;
+    try {
+      state.info[id] = await fetchCoinInfo(id);
+      renderPicks();
+      if (state.selected === id) renderProfile();
+    } catch { /* rate-limited: skip, it loads on click */ }
+    await new Promise((res) => setTimeout(res, 3000));
+  }
+}
+async function ensureProfile(id) {
+  if (state.info[id]) return renderProfile();
+  $("#profile") && ($("#profile").innerHTML = `<span class="muted"><span class="spinner"></span>Loading project links…</span>`);
+  try { state.info[id] = await fetchCoinInfo(id); }
+  catch { state.info[id] = { error: true }; }
+  renderProfile();
+}
+
+// ---------------------------------------------------------------- render
+
+function renderMarket() {
+  const g = state.regime;
+  const v = marketVerdict(g);
+  const box = $("#market");
+  box.hidden = false;
+  box.className = `card market ${v.tone}`;
+  box.innerHTML = `
+    <div class="eyebrow">Is it a good time?</div>
+    <h2>${v.title}</h2>
+    <p>${v.body}</p>
+    <div class="facts">
+      <span>Bitcoin ${g.btcAbove ? "<b class=up>above</b>" : "<b class=down>below</b>"} its 200-day average</span>
+      <span><b>${g.above} of ${g.total}</b> coins in uptrends</span>
+      ${g.btcDom ? `<span>Bitcoin is <b>${g.btcDom.toFixed(0)}%</b> of the market</span>` : ""}
+    </div>`;
+}
+
+const scoreBadge = (s) => {
+  const rt = ratingFor(s);
+  return `<span class="score ${rt.cls}"><b>${s.toFixed(0)}</b><small>${rt.label}</small></span>`;
+};
+const signalBadge = (r) => {
+  const sg = SIGNALS[r.acc.signal];
+  return `<span class="score ${sg.cls}"><b>${r.acc.score.toFixed(0)}</b><small>${sg.label}</small></span>`;
+};
+const badge = (r) => (state.mode === "accumulate" ? signalBadge(r) : scoreBadge(r.score));
+
+function shortlist() {
+  const all = scored();
+  if (state.mode !== "accumulate") return all.slice(0, 5);
+  const buys = all.filter((r) => r.acc.signal === "buy");
+  return buys.length ? buys : all.filter((r) => r.acc.signal === "watch").slice(0, 5);
+}
+
+function socialChips(id) {
+  const i = state.info[id];
+  if (!i || i.error) return "";
+  const chips = [];
+  if (i.twitter) chips.push(`<a class="chip x" href="https://x.com/${encodeURIComponent(i.twitter)}" target="_blank" rel="noopener">𝕏 @${esc(i.twitter)}</a>`);
+  if (i.lastPush) chips.push(buildChip(i.lastPush));
+  return chips.length ? `<span class="chips">${chips.join("")}</span>` : "";
+}
+const buildChip = (iso) => {
+  const d = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000));
+  const ago = d === 0 ? "today" : d === 1 ? "yesterday" : d < 60 ? `${d} days ago` : `${Math.round(d / 30)} months ago`;
+  return d <= 14 ? `<span class="chip good">🛠 Actively building · code updated ${ago}</span>` :
+    d <= 90 ? `<span class="chip">🛠 Code updated ${ago}</span>` :
+    `<span class="chip muted">⚠ No code updates since ${ago}</span>`;
+};
+
+function renderPicks() {
+  const acc = state.mode === "accumulate";
+  const top = shortlist();
+  const anyBuy = acc && top.some((r) => r.acc.signal === "buy");
+  $("#best").hidden = false;
+  $("#best-title").textContent = !acc ? "Strongest trends right now" : anyBuy ? `Buy zone right now (${top.length})` : "Nothing in the buy zone right now";
+  $("#best-sub").textContent = !acc
+    ? "Ranked on trend, momentum, price stretch, buying volume and stability. Tap one to see why."
+    : anyBuy
+      ? "These coins pass every bear-market buying rule. Tap one to see the reasons and risks."
+      : "No coin passes every rule today. These are the closest. Tap one to see which rules they're missing.";
+  $("#spread").innerHTML = acc && anyBuy
+    ? "Spreading out: the app doesn't decide amounts. A common approach is splitting evenly across several buy-zone coins and buying in small amounts over weeks or months (dollar-cost averaging), instead of all at once."
+    : "";
+  $("#picks").innerHTML = top
+    .map((r, i) => {
+      const why = acc ? r.acc.reasons.slice(0, 2).map((x) => x.text).join(" ") : reasonFor(r);
+      const isNew = acc && r.acc.signal === "buy" && recentEntries(7).has(r.coin.id);
+      const warn = acc && r.acc.risks.length ? `<span class="pick-risk">✕ ${esc(r.acc.risks[0].text)}</span>` : "";
+      return `
+      <div class="pick ${state.selected === r.coin.id ? "sel" : ""}" data-id="${r.coin.id}" role="button" tabindex="0">
+        <span class="rank">${i + 1}</span>
+        <img src="${esc(r.coin.image)}" alt="">
+        <span class="pick-main">
+          <span class="pick-name">${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())} · ${fmtPrice(r.price)}</span>${isNew ? ' <span class="new">NEW</span>' : ""}</span>
+          <span class="pick-why">${acc ? "✓ " : ""}${esc(why)}</span>
+          ${warn}
+          ${socialChips(r.coin.id)}
+        </span>
+        ${badge(r)}
+      </div>`;
+    })
+    .join("");
+}
+
+function renderList() {
+  const f = state.filter.toLowerCase();
+  const list = scored().filter((r) => !f || r.coin.name.toLowerCase().includes(f) || r.coin.symbol.toLowerCase().includes(f));
+  $("#all").hidden = false;
+  $("#list").innerHTML =
+    list
+      .map((r) => {
+        const rt = ratingFor(r.score);
+        return `<button class="row ${state.selected === r.coin.id ? "sel" : ""}" data-id="${r.coin.id}">
+          <img src="${esc(r.coin.image)}" alt="">
+          <span class="row-name">${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></span>
+          <span class="row-price">${fmtPrice(r.price)}</span>
+          <span class="meter"><span class="${state.mode === "accumulate" ? SIGNALS[r.acc.signal].cls : rt.cls}" style="width:${Math.max(3, r.score)}%"></span></span>
+          ${badge(r)}
+        </button>`;
+      })
+      .join("") +
+    (state.skipped.length && !f
+      ? `<p class="fine">Not scored: ${state.skipped.map((s) => `${esc(s.skip.name)} (${esc(s.why)})`).join(", ")}.</p>`
+      : "");
+}
+
+function renderDetail() {
+  const box = $("#detail");
+  const r = scored().find((x) => x.coin.id === state.selected);
+  if (!r) { box.hidden = true; return; }
+  box.hidden = false;
+  const acc = state.mode === "accumulate";
+  const a = r.acc;
+  const s200 = r.sma200[r.sma200.length - 1];
+  const vs200 = s200 ? (r.price / s200 - 1) * 100 : null;
+  const sg = SIGNALS[a.signal];
+  const gateKeys = ["score", "rank", "history", "recovery", "notDead", "notKnife"];
+  const list = (items, cls, mark) => items.map((x) => `<li class="${cls}"><span class="mark">${mark}</span><span>${esc(x.text)} <small class="tag">${esc(x.tag)}</small></span></li>`).join("");
+  const pillars = acc ? ACC_PILLARS : PILLARS;
+  const pv = acc ? a.pillars : r.pillars;
+
+  box.innerHTML = `
+    <div class="detail-head">
+      <img src="${esc(r.coin.image)}" alt="">
+      <div class="grow"><h2>${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></h2><div class="muted">${fmtPrice(r.price)} · #${r.coin.market_cap_rank} by market cap${vs200 !== null ? ` · ${Math.abs(vs200).toFixed(0)}% ${vs200 >= 0 ? "above" : "below"} its 200-day average` : ""}</div></div>
+      ${badge(r)}
+      <button class="close" aria-label="Close">×</button>
+    </div>
+    ${acc ? `
+      <div class="signal-banner ${sg.cls}"><b>${sg.icon} ${sg.label}</b>
+        <span>${a.signal === "buy" ? "Passes every bear-market buying rule." : a.signal === "watch" ? `Passes the safety rules but not every buying rule yet (${gateKeys.filter((k) => !a.gates[k]).length} missing).` : "Fails at least one safety rule, or scores under 50."}</span></div>
+      <div class="cols">
+        <div><h3>Reasons to buy (${a.reasons.length})</h3><ul class="rlist">${list(a.reasons, "pro", "✓") || '<li class="muted">None right now.</li>'}</ul></div>
+        <div><h3>Risks (${a.risks.length})</h3><ul class="rlist">${list(a.risks, "con", "✕") || '<li class="muted">No major red flags from the indicators.</li>'}</ul></div>
+      </div>
+      <h3>Buy-zone rules</h3>
+      <ul class="gates">${SIGNAL_RULES.map((t, i) => `<li class="${a.gates[gateKeys[i]] ? "pro" : "con"}"><span class="mark">${a.gates[gateKeys[i]] ? "✓" : "✕"}</span>${esc(t)}${i === 0 ? ` <small class="tag">score ${a.score.toFixed(0)}</small>` : ""}</li>`).join("")}</ul>
+    ` : `<p class="why">${esc(reasonFor(r))}</p>`}
+    <h3>The project</h3>
+    <div id="profile" class="profile"></div>
+    <h3>Price, last 2 years</h3>
+    <div id="chart"></div>
+    <div class="checks">
+      ${pillars.map((p) => {
+        const v = pv[p.key];
+        const txt = acc ? p.help : (v >= 60 ? cap(phrase(p.key, "good", r)) : v < 45 ? cap(phrase(p.key, "bad", r)) : "Neither strong nor weak");
+        return `<div class="check">
+          <div class="check-top"><span>${p.label}</span><b>${v.toFixed(0)}</b></div>
+          <span class="meter"><span class="${ratingFor(v).cls}" style="width:${Math.max(3, v)}%"></span></span>
+          <div class="check-txt">${txt}</div>
+        </div>`;
+      }).join("")}
+    </div>
+    <details class="ind">
+      <summary>Show all ${r.sig.length} indicator readings</summary>
+      <table>
+        <thead><tr><th>Indicator</th><th>Reading</th><th class="num">Score</th><th>What it means</th></tr></thead>
+        <tbody>${r.sig.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.value)}</td><td class="num">${s.score.toFixed(0)}</td><td class="muted">${esc(s.rule)} <i>Unreliable in: ${esc(s.lies.toLowerCase())}</i></td></tr>`).join("")}</tbody>
+      </table>
+    </details>`;
+  priceChart($("#chart"), r);
+  box.querySelector(".close").onclick = () => { state.selected = null; render(); };
+  ensureProfile(r.coin.id);
+}
+
+function renderProfile() {
+  const el = $("#profile");
+  if (!el || !state.selected) return;
+  const i = state.info[state.selected];
+  if (!i) return;
+  if (i.error) { el.innerHTML = `<span class="muted">Couldn't load project links right now (the free data service is busy). Try again in a minute.</span>`; return; }
+  const link = (href, label, cls = "") => (href ? `<a class="chip ${cls}" href="${esc(href)}" target="_blank" rel="noopener">${label}</a>` : "");
+  const buildTxt = !i.lastPush
+    ? `<span class="muted small">No public code on GitHub to track. Not unusual for exchange tokens and memecoins.</span>`
+    : buildChip(i.lastPush) + (i.stars ? ` <span class="muted small">· ${i.stars.toLocaleString()} GitHub stars</span>` : "");
+  el.innerHTML = `
+    ${i.about ? `<p class="about">${esc(i.about)}</p>` : ""}
+    ${i.categories.length ? `<p class="muted small">${i.categories.map(esc).join(" · ")}</p>` : ""}
+    <div class="chips">
+      ${link(i.twitter && `https://x.com/${encodeURIComponent(i.twitter)}`, `𝕏 Follow @${esc(i.twitter || "")}`, "x")}
+      ${link(i.website, "Website")}
+      ${link(i.telegram && `https://t.me/${encodeURIComponent(i.telegram)}`, "Telegram")}
+      ${link(i.reddit, "Reddit")}
+      ${link(i.github, "GitHub")}
+    </div>
+    <div class="build">${buildTxt}</div>`;
+}
+
+function renderAdvanced() {
+  $("#advanced").hidden = false;
+  const g = state.regime;
+  const br = g.btcRegime;
+  const tile = (label, value, note) => `<div class="tile"><div class="tile-label">${label}</div><div class="tile-value">${value}</div><div class="tile-note">${note}</div></div>`;
+  $("#tiles").innerHTML = [
+    tile("Coins above 200-day average", g.breadth === null ? "—" : `${g.breadth.toFixed(0)}%`, "Under 20% = washout, over 80% = stretched"),
+    tile("Bitcoin Mayer multiple", g.btcMayer ? g.btcMayer.toFixed(2) : "—", "Price ÷ 200-day average. Over 2.4 has marked past tops"),
+    tile("Bitcoin 50/200-day cross", g.btcGolden === null ? "—" : g.btcGolden ? "Golden" : "Death", "Golden = 50-day above 200-day"),
+    tile("Up vs down this week", `${g.adv} / ${g.dec}`, "Coins that rose vs fell over 7 days"),
+    tile("Bitcoin weekly choppiness", br?.chop ? br.chop.toFixed(0) : "—", "Over 61.8 = sideways, under 38.2 = trending"),
+  ].join("");
+}
+
+function renderWeights() {
+  $("#weights").innerHTML =
+    PILLARS.map((p) => `<label><span>${p.label}</span><input type="range" min="0" max="50" step="5" value="${state.weights[p.key]}" data-k="${p.key}"><output>${state.weights[p.key]}</output></label>`).join("") +
+    `<button id="resetW" class="btn small">Reset</button>`;
+  $("#weights").querySelectorAll("input").forEach((inp) => {
+    inp.oninput = () => {
+      state.weights[inp.dataset.k] = +inp.value;
+      inp.nextElementSibling.textContent = inp.value;
+      localStorage.setItem("cx-weights", JSON.stringify(state.weights));
+      renderPicks(); renderList(); renderDetail();
+    };
+  });
+  $("#resetW").onclick = () => {
+    state.weights = defaultWeights();
+    localStorage.removeItem("cx-weights");
+    renderWeights(); renderPicks(); renderList(); renderDetail();
+  };
+}
+
+const timeAgo = (t) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+};
+
+function renderAlerts() {
+  const box = $("#alerts");
+  const c = state.changes;
+  // show changes from the last 3 days that haven't been dismissed (latest event per coin)
+  const dismissedAt = +(localStorage.getItem("cx-alerts-dismissed") || 0);
+  const cutoff = Math.max(dismissedAt, Date.now() - 3 * 86_400_000);
+  const latest = new Map();
+  for (const e of alertLog()) if (e.t > cutoff && !latest.has(e.id)) latest.set(e.id, e);
+  const evs = [...latest.values()];
+  const entered = evs.filter((e) => e.type === "enter"), left = evs.filter((e) => e.type === "leave");
+  const chip = (e) => `<button class="chip" data-id="${esc(e.id)}"><img src="${esc(e.image || "")}" alt="">${esc(e.name)} <span class="muted small">${timeAgo(e.t)}</span></button>`;
+
+  if (entered.length || left.length) {
+    box.hidden = false;
+    box.className = "card alerts" + (entered.length ? " good" : "");
+    box.innerHTML = `<div class="alerts-head"><b>🔔 Buy-zone changes</b><button class="close sm" data-dismiss aria-label="Dismiss">×</button></div>
+      ${entered.length ? `<div class="alert-row"><span class="ev-up">▲ Entered the buy zone</span><span class="chips">${entered.map(chip).join("")}</span></div>` : ""}
+      ${left.length ? `<div class="alert-row"><span class="ev-down">▼ Left the buy zone</span><span class="chips">${left.map(chip).join("")}</span></div>` : ""}`;
+  } else if (c?.first && !dismissedAt) {
+    box.hidden = false;
+    box.className = "card alerts";
+    box.innerHTML = `<div class="alerts-head"><b>🔔 Buy-zone tracking has started</b><button class="close sm" data-dismiss aria-label="Dismiss">×</button></div>
+      <p class="muted">From now on, this box shows coins that enter or leave the buy zone. Turn on alerts at the top to also get a desktop notification.</p>`;
+  } else box.hidden = true;
+  const dis = box.querySelector("[data-dismiss]");
+  if (dis) dis.onclick = (e) => { e.stopPropagation(); localStorage.setItem("cx-alerts-dismissed", String(Date.now())); box.hidden = true; };
+
+  const log = alertLog();
+  $("#alert-log").innerHTML = log.length
+    ? log.map((e) => `<li><span class="${e.type === "enter" ? "ev-up" : "ev-down"}">${e.type === "enter" ? "▲ Entered" : "▼ Left"}</span> <a href="#" data-id="${esc(e.id)}">${esc(e.name)}</a> at ${fmtPrice(e.price)} <span class="muted small">· ${new Date(e.t).toLocaleString()}</span></li>`).join("")
+    : `<li class="muted">No changes yet. The first change will show up after the next check.</li>`;
+}
+
+function renderBell() {
+  const b = $("#alert-btn");
+  if (!alertsSupported()) { b.hidden = true; return; }
+  const denied = Notification.permission === "denied";
+  b.textContent = alertsOn() ? "🔔 Alerts on" : denied ? "🔕 Alerts blocked in browser settings" : "🔔 Turn on buy-zone alerts";
+  b.className = "bell" + (alertsOn() ? " on" : "");
+  b.disabled = denied;
+}
+$("#alert-btn").onclick = async () => {
+  if (alertsOn()) disableAlerts();
+  else {
+    const res = await enableAlerts();
+    if (res === "granted") new Notification("Buy-zone alerts are on", { body: "You'll be notified when a coin enters the buy zone, as long as this page is open." });
+  }
+  renderBell();
+};
+
+function renderMode() {
+  document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-selected", b.dataset.mode === state.mode));
+  $("#weights-wrap").hidden = state.mode !== "trend";
+}
+
+function render() {
+  renderMode();
+  renderMarket();
+  renderPicks();
+  renderDetail();
+  renderList();
+  renderAdvanced();
+}
+
+function select(id, toggle = true) {
+  state.selected = toggle && state.selected === id ? null : id;
+  render();
+  if (state.selected) $("#detail").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+document.addEventListener("click", (e) => {
+  if (e.target.closest("a")) return; // social links open in a new tab
+  const m = e.target.closest("[data-mode]");
+  if (m) {
+    state.mode = m.dataset.mode;
+    localStorage.setItem("cx-mode", state.mode);
+    if (state.results.length) { render(); loadProfiles(); } else renderMode();
+    return;
+  }
+  const item = e.target.closest("[data-id]");
+  if (item) {
+    e.preventDefault();
+    if (state.mode !== "accumulate" && e.target.closest("#alerts, #alert-log")) { state.mode = "accumulate"; localStorage.setItem("cx-mode", state.mode); }
+    select(item.dataset.id);
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.matches("[data-id]")) select(e.target.dataset.id);
+});
+$("#acc-pillars").innerHTML = ACC_PILLARS.map((p) => `<li><b>${p.label}</b> (${p.weight}%): ${p.help.toLowerCase()}.</li>`).join("");
+$("#acc-rules").innerHTML = SIGNAL_RULES.map((t) => `<li>${esc(t)}</li>`).join("");
+$("#size").value = state.size;
+$("#size").onchange = (e) => { state.size = +e.target.value; localStorage.setItem("cx-size", state.size); load(); };
+$("#search").oninput = (e) => { state.filter = e.target.value; renderList(); };
+$("#refresh").onclick = () => { clearCache(); load(); };
+
+// TradingView's free "Advanced Chart" embed: live price, no account or key needed
+function mountLiveChart() {
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const script = document.createElement("script");
+  script.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
+  script.async = true;
+  script.textContent = JSON.stringify({
+    autosize: true,
+    symbol: "COINBASE:BTCUSD",
+    interval: "D",
+    timezone: "Etc/UTC",
+    theme: dark ? "dark" : "light",
+    style: "1",
+    locale: "en",
+    allow_symbol_change: true,
+    hide_side_toolbar: true,
+    studies: [{ id: "MASimple@tv-basicstudies", inputs: { length: 200 } }],
+    support_host: "https://www.tradingview.com",
+  });
+  $("#tv-chart").appendChild(script);
+}
+
+mountLiveChart();
+renderBell();
+// re-check hourly while the page is open (prices are cached for 60 minutes)
+setInterval(load, 61 * 60 * 1000);
+renderMode();
+renderWeights();
+load();

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Long-Term Crypto Screener</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Crypto buy signals for the long haul</h1>
+      <p class="sub">Checks the top coins every day against a fixed set of rules built from the indicator cheat sheet, and explains each signal in plain English.</p>
+      <div class="mode" role="tablist" aria-label="Strategy">
+        <button role="tab" data-mode="accumulate">Buy in the bear market</button>
+        <button role="tab" data-mode="trend">Follow the trend</button>
+      </div>
+      <button id="alert-btn" class="bell" type="button"></button>
+    </header>
+
+    <div id="status" class="status" hidden></div>
+
+    <!-- buy-zone changes since the last check -->
+    <section id="alerts" class="card alerts" hidden></section>
+
+    <!-- 1. The market -->
+    <section id="market" class="card" hidden></section>
+
+    <!-- Live Bitcoin chart (TradingView, free embed) -->
+    <section id="live">
+      <h2>Bitcoin live chart</h2>
+      <p class="sub">Live from TradingView. The blue line is the 200-day average: price under it means a downtrend. Use the search box in the chart to look at any other coin.</p>
+      <div class="card tv-card"><div id="tv-chart" class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div></div></div>
+    </section>
+
+    <!-- 2. Best setups -->
+    <section id="best" hidden>
+      <h2 id="best-title"></h2>
+      <p class="sub" id="best-sub"></p>
+      <div id="picks" class="picks"></div>
+      <p class="fine" id="spread"></p>
+    </section>
+
+    <!-- coin detail (opens when a coin is tapped) -->
+    <section id="detail" class="card" hidden></section>
+
+    <!-- 3. Everything else -->
+    <section id="all" hidden>
+      <div class="all-head">
+        <h2>All coins</h2>
+        <input id="search" type="search" placeholder="Find a coin" aria-label="Find a coin">
+      </div>
+      <div id="list" class="list"></div>
+    </section>
+
+    <!-- 4. Details for people who want them -->
+    <section id="advanced" hidden>
+      <details>
+        <summary>Advanced: settings and market indicators</summary>
+        <div class="adv-body">
+          <div class="adv-row">
+            <label>Coins to check
+              <select id="size"><option value="25">Top 25</option><option value="50">Top 50</option><option value="100">Top 100</option></select>
+            </label>
+            <button id="refresh" class="btn">Refresh data</button>
+          </div>
+          <div id="weights-wrap"><h3>What counts most in the trend score</h3>
+          <div id="weights" class="weights"></div></div>
+          <h3>Market indicators</h3>
+          <div id="tiles" class="tiles"></div>
+        </div>
+      </details>
+      <details>
+        <summary>Alert history</summary>
+        <div class="adv-body"><p class="muted small">Coins that entered or left the buy zone. The page re-checks every hour while it's open, and on every visit.</p><ul id="alert-log" class="alert-log"></ul></div>
+      </details>
+      <details>
+        <summary>How the signals work</summary>
+        <div class="adv-body prose">
+          <h3>Buy in the bear market</h3>
+          <p>The idea: buy established coins while they're cheap and sellers are running out, then hold through the next bull run. Each coin gets an accumulation score from 0 to 100:</p>
+          <ol id="acc-pillars"></ol>
+          <p>A coin gets the <b>Buy zone</b> signal only if it passes <b>every</b> rule:</p>
+          <ul id="acc-rules"></ul>
+          <p><b>Watch</b> means it passes the safety rules but not all the buying rules yet. <b>Avoid</b> means it failed a safety rule or scores under 50.</p>
+          <h3>Follow the trend</h3>
+          <p>Each coin gets a score from 0 to 100, built from five checks. Each check uses a different family of indicators from the cheat sheet, following its advice to pick one from each family instead of stacking similar ones.</p>
+          <ol>
+            <li><b>Trend:</b> is the price above its 200-day average, and is that average rising? (SMA, ADX, Ichimoku, regression slope)</li>
+            <li><b>Momentum:</b> is it gaining strength, and beating Bitcoin? (weekly RSI, MACD, rate of change)</li>
+            <li><b>Price stretch:</b> is it a reasonable price, or has it already run up too far? (Mayer multiple, Bollinger %B, daily RSI)</li>
+            <li><b>Buying volume:</b> is money flowing in? (OBV, Chaikin Money Flow, relative volume)</li>
+            <li><b>Stability:</b> how big, established and volatile is it? (Sharpe ratio, volatility, worst drop, market-cap rank)</li>
+          </ol>
+          <p><b>70+</b> strong · <b>55–69</b> good · <b>40–54</b> mixed · <b>under 40</b> weak.</p>
+          <p class="muted">Limits: indicators only see price and volume. They miss news, token unlocks, hacks and regulation, and they confirm a bull run after it starts. Stablecoins and wrapped tokens are left out. Coins with no Binance or Gate.io listing, or under 120 days of history, aren't scored.</p>
+        </div>
+      </details>
+      <details>
+        <summary>The indicator cheat sheet</summary>
+        <img class="sheet" src="assets/trading-indicators-cheatsheet.webp" alt="Cheat sheet of 60 trading indicators in 8 families">
+      </details>
+      <p class="fine" id="updated"></p>
+    </section>
+
+    <p class="fine">This is an indicator screen, not financial advice. It describes what prices have done, not what they will do. Crypto can fall 70–90%, so only put in what you can afford to lose.</p>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

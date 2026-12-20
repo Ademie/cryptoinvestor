@@ -1,0 +1,9 @@
+# Telegram bot token and runtime files: private, never commit
+telegram/config.json
+telegram/state.json
+telegram/alerts.log
+
+# local tooling
+.claude/
+.DS_Store
+node_modules/
