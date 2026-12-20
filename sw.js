@@ -3,7 +3,7 @@
 // the background, and use it on the next visit. Market data is NOT handled here:
 // js/data.js decides what to download.
 
-const CACHE = "cryptoinvestor-app-v1";
+const CACHE = "cryptoinvestor-app-v2";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {
@@ -20,7 +20,9 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const saved = await cache.match(req, { ignoreSearch: true });
-      const latest = fetch(req)
+      // "no-cache" = ask GitHub whether the file changed (a tiny "not modified"
+      // reply when it hasn't), instead of reusing the browser's 10-minute copy
+      const latest = fetch(req.url, { cache: "no-cache", credentials: "same-origin" })
         .then((res) => {
           if (res.ok) cache.put(req, res.clone());
           return res;
