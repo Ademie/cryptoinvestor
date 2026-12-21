@@ -1,16 +1,26 @@
-// Caches the app's own files (page, styles, scripts) so it opens instantly.
-// "Stale while revalidate": show the saved copy right away, fetch the latest copy in
-// the background, and use it on the next visit. Market data is NOT handled here:
-// js/data.js decides what to download.
+// Keeps a copy of the app's own files (page, styles, scripts) for offline use.
+//
+// Network first: always ask GitHub for the current files (a tiny "not modified"
+// reply when nothing changed), and use the saved copy only when offline. Serving
+// saved copies first could mix files from two versions after an update and break
+// the page. Market data is NOT handled here: js/data.js decides what to download.
 
-const CACHE = "cryptoinvestor-app-v2";
+const CACHE = "cryptoinvestor-app-v3";
 
 self.addEventListener("install", () => self.skipWaiting());
+
 self.addEventListener("activate", (e) => {
   e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
+    (async () => {
+      const old = (await caches.keys()).filter((k) => k !== CACHE);
+      await Promise.all(old.map((k) => caches.delete(k)));
+      await self.clients.claim();
+      // Replacing an older version: reload open pages once, since they may have
+      // been served a mix of old and new files.
+      if (old.length) {
+        for (const c of await self.clients.matchAll({ type: "window" })) c.navigate(c.url).catch(() => {});
+      }
+    })()
   );
 });
 
@@ -18,17 +28,17 @@ self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(
-    caches.open(CACHE).then(async (cache) => {
-      const saved = await cache.match(req, { ignoreSearch: true });
-      // "no-cache" = ask GitHub whether the file changed (a tiny "not modified"
-      // reply when it hasn't), instead of reusing the browser's 10-minute copy
-      const latest = fetch(req.url, { cache: "no-cache", credentials: "same-origin" })
-        .then((res) => {
-          if (res.ok) cache.put(req, res.clone());
-          return res;
-        })
-        .catch(() => saved);
-      return saved || latest;
-    })
+    (async () => {
+      const cache = await caches.open(CACHE);
+      try {
+        const res = await fetch(req.url, { cache: "no-cache", credentials: "same-origin" });
+        if (res.ok) cache.put(req, res.clone());
+        return res;
+      } catch {
+        const saved = await cache.match(req, { ignoreSearch: true });
+        if (saved) return saved;
+        throw new Error("offline and not saved");
+      }
+    })()
   );
 });

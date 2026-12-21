@@ -28,6 +28,14 @@ jobs:
         run: |
           mkdir _site
           cp -r index.html sw.js css js .nojekyll _site/
+      - name: Stamp file addresses with this version
+        # every deploy gets new script/style URLs, so browsers can never combine
+        # files from two different versions
+        run: |
+          v=${GITHUB_SHA::8}
+          sed -i -E "s#(from \"\./[a-z]+\.js)\"#\1?v=$v\"#g" _site/js/*.js
+          sed -i -E "s#src=\"js/app\.js\"#src=\"js/app.js?v=$v\"#; s#href=\"css/styles\.css\"#href=\"css/styles.css?v=$v\"#" _site/index.html
+          grep -c "?v=$v" _site/index.html _site/js/*.js || true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
