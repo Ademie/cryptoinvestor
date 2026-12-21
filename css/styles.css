@@ -293,3 +293,61 @@ li.con .mark { color: var(--bad); }
   .weights label { grid-template-columns: 100px 1fr 28px; }
   .tiles { grid-template-columns: 1fr 1fr; }
 }
+
+/* ---------- memecoins tab ---------- */
+.mhead h2 { margin-bottom: 4px; }
+.mlist { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+.mcard { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 14px; width: 100%; text-align: left; background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; cursor: pointer; font: inherit; color: inherit; }
+.mcard:hover { border-color: var(--text-secondary); }
+.mlogo { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: var(--surface-2); flex-shrink: 0; }
+.mlogo.ph { display: inline-grid; place-items: center; font-weight: 700; color: var(--text-secondary); }
+.mmain { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.mname { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mtags { display: flex; flex-wrap: wrap; gap: 6px; }
+.mtag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); }
+.mtag.t-est { background: var(--ok-bg); color: var(--ok); }
+.mtag.t-new { background: var(--good-bg); color: var(--good); }
+.mtag.t-fresh { background: var(--good-bar); color: #fff; }
+.mtag.t-warn { background: var(--warn-bg); color: var(--warn); }
+.mwhy { font-size: 13px; color: var(--text-secondary); }
+.mval { text-align: right; line-height: 1.15; }
+.mval b { display: block; font-size: 16px; }
+.mval small { font-size: 11px; color: var(--text-secondary); }
+.mnears { margin-top: 14px; border-top: 1px solid var(--border); }
+.mnears summary { cursor: pointer; color: var(--text-secondary); padding: 12px 0; }
+.mnearlist { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+.mnear { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1.3fr); align-items: center; gap: 10px; width: 100%; padding: 9px 14px; border: 0; border-bottom: 1px solid var(--border); background: none; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.mnear:last-child { border-bottom: 0; }
+.mnear:hover { background: var(--surface-2); }
+.mnear .mlogo { width: 28px; height: 28px; }
+.mmiss { font-size: 12px; color: var(--warn); text-align: right; }
+.mlinks { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 10px; }
+.mlinks .btn { text-decoration: none; color: inherit; font-size: 14px; }
+.mchart { border-radius: 12px; overflow: hidden; border: 1px solid var(--border); height: 380px; }
+.mchart iframe { width: 100%; height: 100%; border: 0; display: block; }
+.mrules { list-style: none; padding: 0; margin: 0; }
+.mrules li { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.mrules .m { font-weight: 700; }
+.mrules .y .m { color: var(--good); } .mrules .n .m { color: var(--bad); } .mrules .w .m { color: var(--warn); } .mrules .i .m { color: var(--text-secondary); }
+.mrules .v { color: var(--text-secondary); text-align: right; font-size: 13px; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 11px; word-break: break-all; }
+#meme-detail h3 { margin-top: 20px; }
+
+/* bull-run exit signal (market card) */
+.exit { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+.exit .muted { display: block; font-size: 13px; }
+.exit-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--good-bar); margin-top: 5px; flex-shrink: 0; }
+.exit.hot .exit-dot { background: var(--bad-bar); }
+.exit.hot b { color: var(--bad); }
+
+@media (max-width: 560px) {
+  .mcard { grid-template-columns: 36px 1fr auto; gap: 10px; padding: 12px; }
+  .mlogo { width: 36px; height: 36px; }
+  .mval b { font-size: 14px; }
+  .mnear { grid-template-columns: 28px 1fr; }
+  .mmiss { grid-column: 2; text-align: left; }
+  .mchart { height: 320px; }
+  .mrules li { grid-template-columns: 18px 1fr; }
+  .mrules .v { grid-column: 2; text-align: left; }
+  body.sheet-open #meme-detail { position: fixed; inset: 0; z-index: 50; margin: 0; border-radius: 0; border: 0; overflow-y: auto; padding: 0 16px 40px; -webkit-overflow-scrolling: touch; }
+}

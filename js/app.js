@@ -1,5 +1,6 @@
 import { fetchCoinInfo, refreshPrices, sourceName, stats, resetStats, RateLimited, coingeckoPausedFor } from "./data.js";
 import { runScreen } from "./pipeline.js";
+import { loadMemes, renderMemes, closeMemeDetail } from "./memecoins.js";
 import { ACC_PILLARS, SIGNALS, SIGNAL_RULES } from "./accumulation.js";
 import { composite, marketRegime, PILLARS, ratingFor } from "./scoring.js";
 import { priceChart, fmtPrice } from "./chart.js";
@@ -208,6 +209,17 @@ async function ensureProfile(id) {
 
 // ---------------------------------------------------------------- render
 
+// The basket plan's end-of-bull-run exit signal (same thresholds as the Telegram alert)
+function exitRow(g) {
+  const b = g.breadth ?? 0, m = g.btcMayer ?? 0;
+  const hot = b > 80 || m > 2.4;
+  return `<div class="exit ${hot ? "hot" : ""}">
+    <span class="exit-dot"></span>
+    <span><b>Bull-run exit signal: ${hot ? "tripped" : "not yet"}</b>
+    <span class="muted">${hot ? "Your plan says sell most memecoins now. " : ""}${b.toFixed(0)}% of coins in uptrends (trips at 80%) · Bitcoin Mayer multiple ${m ? m.toFixed(2) : "—"} (trips at 2.4)</span></span>
+  </div>`;
+}
+
 function renderMarket() {
   const g = state.regime;
   const v = marketVerdict(g);
@@ -222,7 +234,8 @@ function renderMarket() {
       <span>Bitcoin ${g.btcAbove ? "<b class=up>above</b>" : "<b class=down>below</b>"} its 200-day average</span>
       <span><b>${g.above} of ${g.total}</b> coins in uptrends</span>
       ${g.btcDom ? `<span>Bitcoin is <b>${g.btcDom.toFixed(0)}%</b> of the market</span>` : ""}
-    </div>`;
+    </div>
+    ${exitRow(g)}`;
 }
 
 const scoreBadge = (s) => {
@@ -503,6 +516,7 @@ $("#alert-btn").onclick = async () => {
 };
 
 const MODE_HELP = {
+  memes: "Solana memecoins that pass every rule in your plan: established community coins that crashed but are still alive, and new coins that survived their launch.",
   accumulate: "Finds established coins that are cheap after a crash and showing signs of a bottom: for buying during a bear market and holding into the next bull run.",
   trend: "Finds coins that are already rising strongly: for once a bull run is under way, to see which coins are leading. In a bear market few coins score well here, which is expected.",
 };
@@ -510,15 +524,27 @@ function renderMode() {
   document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-selected", b.dataset.mode === state.mode));
   $("#mode-help").textContent = MODE_HELP[state.mode];
   $("#weights-wrap").hidden = state.mode !== "trend";
+  // memecoins have their own view; the coin list sections belong to the other two tabs
+  const memes = state.mode === "memes";
+  $("#memes").hidden = !memes;
+  if (memes) {
+    for (const id of ["#best", "#detail", "#all"]) $(id).hidden = true;
+    renderMemes();
+  } else {
+    closeMemeDetail();
+    $("#meme-detail").hidden = true;
+  }
 }
 
 function render() {
-  renderMode();
   renderMarket();
-  renderPicks();
-  renderDetail();
-  renderList();
+  if (state.mode !== "memes") {
+    renderPicks();
+    renderDetail();
+    renderList();
+  }
   renderAdvanced();
+  renderMode();
 }
 
 const isPhone = () => matchMedia("(max-width: 560px)").matches;
@@ -544,7 +570,7 @@ document.addEventListener("click", (e) => {
   if (m) {
     state.mode = m.dataset.mode;
     localStorage.setItem("cx-mode", state.mode);
-    if (state.results.length) { render(); loadProfiles(); } else renderMode();
+    if (state.results.length) { render(); if (state.mode !== "memes") loadProfiles(); } else renderMode();
     return;
   }
   const item = e.target.closest("[data-id]");
@@ -587,6 +613,7 @@ function mountLiveChart() {
 }
 
 mountLiveChart();
+loadMemes(() => { if (state.mode === "memes") renderMemes(); });
 renderBell();
 // re-check every 10 minutes while the page is open: one small price request,
 // plus a few candles per coin once a day when the new daily candle closes

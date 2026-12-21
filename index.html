@@ -12,8 +12,9 @@
       <h1>Crypto buy signals for the long haul</h1>
       <p class="sub">Checks the top coins every day against a fixed set of rules built from the indicator cheat sheet, and explains each signal in plain English.</p>
       <div class="mode" role="tablist" aria-label="Strategy">
-        <button role="tab" data-mode="accumulate">Buy in the bear market</button>
-        <button role="tab" data-mode="trend">Follow the trend</button>
+        <button role="tab" data-mode="accumulate">Bear-market buys</button>
+        <button role="tab" data-mode="memes">Memecoins</button>
+        <button role="tab" data-mode="trend">Trends</button>
       </div>
       <p id="mode-help" class="mode-help"></p>
       <button id="alert-btn" class="bell" type="button"></button>
@@ -48,6 +49,10 @@
     <!-- coin detail (opens when a coin is tapped) -->
     <section id="detail" class="card" hidden></section>
 
+
+    <!-- Memecoins tab: watchlist from the scheduled scan -->
+    <section id="memes" hidden></section>
+    <section id="meme-detail" class="card" hidden></section>
 
     <!-- 3. Everything else -->
     <section id="all" hidden>

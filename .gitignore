@@ -8,3 +8,13 @@ telegram/cache.json
 .claude/
 .DS_Store
 node_modules/
+
+# memecoin scanner: runtime data (generated, not code)
+scanner/state.json
+scanner/alerts.json
+scanner/raw.json
+scanner/results.json
+scanner/report.html
+scanner/memecoins.json
+scanner/*.log
+memecoins.json

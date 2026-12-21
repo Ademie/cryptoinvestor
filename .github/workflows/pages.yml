@@ -1,10 +1,13 @@
-# Publishes only the web app (page, styles, scripts) to GitHub Pages.
-# Everything else in the repo (cheat sheet image, Telegram scripts) stays off the site.
+# Publishes the web app to GitHub Pages, together with a fresh memecoin watchlist.
+# Only the page, styles, scripts and memecoins.json are published; everything else
+# in the repo (cheat sheet image, Telegram scripts, scanner code) stays off the site.
 name: Deploy site
 
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "20 */6 * * *" # memecoin scan every 6 hours
   workflow_dispatch:
 
 permissions:
@@ -14,20 +17,45 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false # never cut a running scan short
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 50
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # watchlist history ("passing for X days", learned exchange wallets) between runs
+      - uses: actions/cache@v4
+        with:
+          path: scanner/state.json
+          key: memecoin-state-${{ github.run_id }}
+          restore-keys: memecoin-state-
+
+      - name: Scan Solana memecoins (read-only, free public data)
+        continue-on-error: true
+        timeout-minutes: 40
+        run: node scanner/scan.mjs
+
       - name: Collect site files
         run: |
           mkdir _site
           cp -r index.html sw.js css js .nojekyll _site/
+          if [ -f scanner/memecoins.json ]; then
+            cp scanner/memecoins.json _site/
+          else
+            # scan failed: keep showing the last published watchlist
+            curl -sf https://ademie.github.io/cryptoinvestor/memecoins.json -o _site/memecoins.json || echo "no previous watchlist"
+          fi
+
       - name: Stamp file addresses with this version
         # every deploy gets new script/style URLs, so browsers can never combine
         # files from two different versions
@@ -36,6 +64,7 @@ jobs:
           sed -i -E "s#(from \"\./[a-z]+\.js)\"#\1?v=$v\"#g" _site/js/*.js
           sed -i -E "s#src=\"js/app\.js\"#src=\"js/app.js?v=$v\"#; s#href=\"css/styles\.css\"#href=\"css/styles.css?v=$v\"#" _site/index.html
           grep -c "?v=$v" _site/index.html _site/js/*.js || true
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
