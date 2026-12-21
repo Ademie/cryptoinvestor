@@ -184,7 +184,9 @@ function candlesCheck(ohlcv) {
   const dump = (1 - afterPeakLow / peak) * 100;
   const last7 = rows.slice(-7), prev7 = rows.slice(-14, -7);
   const higherLows = prev7.length ? Math.min(...last7.map((r) => r.l)) > Math.min(...prev7.map((r) => r.l)) : null;
-  return { ok: dump >= 30 && higherLows === true, text: `fell ${dump.toFixed(0)}% from its peak; ${higherLows === null ? "not enough data for lows" : higherLows ? "this week's low is above last week's (higher lows)" : "still making lower lows"}` };
+  const lastClose = rows[rows.length - 1].c;
+  const peakX = lastClose > 0 ? peak / lastClose : null;
+  return { peakX, peakDate: new Date(rows[peakI].t).toISOString().slice(0, 10), ok: dump >= 30 && higherLows === true, text: `fell ${dump.toFixed(0)}% from its peak; ${higherLows === null ? "not enough data for lows" : higherLows ? "this week's low is above last week's (higher lows)" : "still making lower lows"}` };
 }
 
 function verdict(checks) {
@@ -275,7 +277,8 @@ function judgeList1(r, exchanges) {
   const c = r.cg, rc = r.rc, pairs = r.pairs;
   const firstPair = pairs.length ? Math.min(...pairs.map((p) => p.pairCreatedAt || Infinity)) : null;
   const age = daysAgo(Number.isFinite(firstPair) ? firstPair : null);
-  const base = { list: 1, symbol: c.symbol.toUpperCase(), name: c.name, mint: r.mint, price: c.current_price, mcap: c.market_cap, age, twitter: socials(pairs), image: c.image || image(pairs), athDiscount: -c.ath_change_percentage };
+  const base = { list: 1, symbol: c.symbol.toUpperCase(), name: c.name, mint: r.mint, price: c.current_price, mcap: c.market_cap, age, twitter: socials(pairs), image: c.image || image(pairs), athDiscount: -c.ath_change_percentage,
+    peakX: c.ath && c.current_price ? c.ath / c.current_price : null, peakDate: c.ath_date?.slice(0, 10) || null };
   if (!rc || rc.error) {
     const checks = [check(false, "RugCheck report available", rc?.error || "missing")];
     return { ...base, checks, ...verdict(checks) };
@@ -321,7 +324,7 @@ function judgeList2(r, exchanges) {
   if (pairs.some((x) => (x.boosts?.active || 0) > 0)) checks.push(check(false, "Paid DexScreener boost", "active boost: paid promotion", "warning"));
   if (/bags/i.test(launchpad)) checks.push(check(true, "Bonus: creator earns ongoing fees (Bags)", launchpad, "bonus"));
   if (rc.lockers > 0) checks.push(check(true, "Bonus: tokens locked or vesting", `${rc.lockers} locker(s)`, "bonus"));
-  return { ...base, launchpad, holders: h.rows.slice(0, 10), checks, ...verdict(checks) };
+  return { ...base, launchpad, peakX: candles.peakX ?? null, peakDate: candles.peakDate ?? null, holders: h.rows.slice(0, 10), checks, ...verdict(checks) };
 }
 
 // ---------------- watchlist history ----------------
@@ -398,6 +401,7 @@ const forSite = (c) => ({
   mcap: c.mcap ?? null, liq: c.liq ?? null, age: c.age == null ? null : Math.round(c.age), athDiscount: c.athDiscount == null ? null : Math.round(c.athDiscount),
   launchpad: c.launchpad && c.launchpad !== "unknown" ? c.launchpad : null, twitter: c.twitter || null,
   daysPassing: c.daysPassing || 0,
+  peakX: c.peakX ? +c.peakX.toFixed(1) : null, peakDate: c.peakDate || null,
   checks: c.checks.map((k) => ({ rule: k.rule, value: k.value, pass: k.pass, kind: k.kind })),
   failed: c.failed.map((f) => f.rule),
   holders: (c.holders || []).slice(0, 5).map((h) => ({ pct: +h.pct.toFixed(2), label: h.label?.name || (h.insider ? "insider" : null) })),

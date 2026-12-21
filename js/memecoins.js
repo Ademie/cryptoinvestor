@@ -10,6 +10,8 @@ const ago = (iso) => {
 };
 const short = (rule) => rule.replace(/\s*\(.*?\)\s*/g, " ").trim(); // drop "(excl. pools…)" for compact views
 const isPhone = () => matchMedia("(max-width: 560px)").matches;
+const xFmt = (x) => (x >= 10 ? Math.round(x) : x.toFixed(1)) + "x";
+const monthYear = (d) => new Date(d).toLocaleDateString(undefined, { month: "short", year: "numeric" });
 
 let data = null;
 let failed = false;
@@ -65,7 +67,7 @@ function card(c) {
       <span class="mtags">${tag}${streak}${warn}</span>
       <span class="mwhy">${esc(highlight(c))}</span>
     </span>
-    <span class="mval"><b>${usd(c.mcap)}</b><small>market value</small></span>
+    <span class="mval"><b>${usd(c.mcap)}</b><small>market value</small>${c.peakX > 1.2 ? `<span class="mpeak" title="If it returned to its highest price">${xFmt(c.peakX)} to peak</span>` : ""}</span>
   </button>`;
 }
 
@@ -112,6 +114,7 @@ function renderMemeDetail() {
       <button class="close" aria-label="Close">×</button>
       <div class="detail-sub muted">${c.list === 1 ? "Established memecoin" : "New coin that survived its launch"} · market value ${usd(c.mcap)} · liquidity ${usd(c.liq)}${c.launchpad ? ` · ${esc(c.launchpad)}` : ""}</div>
     </div>
+    ${c.peakX > 1.2 ? `<div class="mupside"><b>Back to its peak: about ${xFmt(c.peakX)} from today</b><span>Its highest price was in ${monthYear(c.peakDate)}. Most memecoins never get back to their peak, so treat this as the best case, not a target.</span></div>` : ""}
     <div class="mlinks">
       <a class="btn" href="https://dexscreener.com/solana/${esc(c.mint)}" target="_blank" rel="noopener">Chart</a>
       <a class="btn" href="https://rugcheck.xyz/tokens/${esc(c.mint)}" target="_blank" rel="noopener">RugCheck</a>
