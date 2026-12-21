@@ -15,6 +15,7 @@ const state = {
   regime: null,
   selected: null,
   filter: "",
+  showAll: false,
   mode: localStorage.getItem("cx-mode") || "accumulate",
   info: {},
 };
@@ -252,7 +253,7 @@ function socialChips(id) {
 const buildChip = (iso) => {
   const d = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000));
   const ago = d === 0 ? "today" : d === 1 ? "yesterday" : d < 60 ? `${d} days ago` : `${Math.round(d / 30)} months ago`;
-  return d <= 14 ? `<span class="chip good">🛠 Actively building · code updated ${ago}</span>` :
+  return d <= 14 ? `<span class="chip good">🛠 Building · code updated ${ago}</span>` :
     d <= 90 ? `<span class="chip">🛠 Code updated ${ago}</span>` :
     `<span class="chip muted">⚠ No code updates since ${ago}</span>`;
 };
@@ -271,7 +272,12 @@ function renderPicks() {
   $("#spread").innerHTML = acc && anyBuy
     ? "Spreading out: the app doesn't decide amounts. A common approach is splitting evenly across several buy-zone coins and buying in small amounts over weeks or months (dollar-cost averaging), instead of all at once."
     : "";
-  $("#picks").innerHTML = top
+  const LIMIT = 6;
+  const visible = state.showAll ? top : top.slice(0, LIMIT);
+  const more = $("#show-all");
+  more.hidden = top.length <= LIMIT;
+  more.textContent = state.showAll ? "Show fewer" : `Show all ${top.length}`;
+  $("#picks").innerHTML = visible
     .map((r, i) => {
       const why = acc ? r.acc.reasons.slice(0, 2).map((x) => x.text).join(" ") : reasonFor(r);
       const isNew = acc && r.acc.signal === "buy" && recentEntries(7).has(r.coin.id);
@@ -280,17 +286,22 @@ function renderPicks() {
       <div class="pick ${state.selected === r.coin.id ? "sel" : ""}" data-id="${r.coin.id}" role="button" tabindex="0">
         <span class="rank">${i + 1}</span>
         <img src="${esc(r.coin.image)}" alt="">
-        <span class="pick-main">
-          <span class="pick-name">${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())} · ${fmtPrice(r.price)}</span>${isNew ? ' <span class="new">NEW</span>' : ""}</span>
+        <span class="pick-name">${esc(r.coin.name)}${isNew ? ' <span class="new">NEW</span>' : ""}<span class="pick-sub muted">${esc(r.coin.symbol.toUpperCase())} · ${fmtPrice(r.price)}</span></span>
+        ${badge(r)}
+        <span class="pick-body">
           <span class="pick-why">${acc ? "✓ " : ""}${esc(why)}</span>
           ${warn}
           ${socialChips(r.coin.id)}
         </span>
-        ${badge(r)}
       </div>`;
     })
     .join("");
 }
+$("#show-all").onclick = () => {
+  state.showAll = !state.showAll;
+  renderPicks();
+  if (!state.showAll) $("#best").scrollIntoView({ block: "start" });
+};
 
 function renderList() {
   const f = state.filter.toLowerCase();
@@ -302,7 +313,7 @@ function renderList() {
         const rt = ratingFor(r.score);
         return `<button class="row ${state.selected === r.coin.id ? "sel" : ""}" data-id="${r.coin.id}">
           <img src="${esc(r.coin.image)}" alt="">
-          <span class="row-name">${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></span>
+          <span class="row-name"><span class="row-title">${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></span><span class="row-sig ${state.mode === "accumulate" ? SIGNALS[r.acc.signal].cls : rt.cls}">${state.mode === "accumulate" ? SIGNALS[r.acc.signal].label : rt.label}</span></span>
           <span class="row-price">${fmtPrice(r.price)}</span>
           <span class="meter"><span class="${state.mode === "accumulate" ? SIGNALS[r.acc.signal].cls : rt.cls}" style="width:${Math.max(3, r.score)}%"></span></span>
           ${badge(r)}
@@ -332,9 +343,10 @@ function renderDetail() {
   box.innerHTML = `
     <div class="detail-head">
       <img src="${esc(r.coin.image)}" alt="">
-      <div class="grow"><h2>${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></h2><div class="muted">${fmtPrice(r.price)} · #${r.coin.market_cap_rank} by market cap${vs200 !== null ? ` · ${Math.abs(vs200).toFixed(0)}% ${vs200 >= 0 ? "above" : "below"} its 200-day average` : ""}</div></div>
+      <h2 class="grow">${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></h2>
       ${badge(r)}
       <button class="close" aria-label="Close">×</button>
+      <div class="detail-sub muted">${fmtPrice(r.price)} · #${r.coin.market_cap_rank} by market cap${vs200 !== null ? ` · ${Math.abs(vs200).toFixed(0)}% ${vs200 >= 0 ? "above" : "below"} its 200-day average` : ""}</div>
     </div>
     ${acc ? `
       <div class="signal-banner ${sg.cls}"><b>${sg.icon} ${sg.label}</b>
@@ -363,13 +375,13 @@ function renderDetail() {
     </div>
     <details class="ind">
       <summary>Show all ${r.sig.length} indicator readings</summary>
-      <table>
-        <thead><tr><th>Indicator</th><th>Reading</th><th class="num">Score</th><th>What it means</th></tr></thead>
-        <tbody>${r.sig.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.value)}</td><td class="num">${s.score.toFixed(0)}</td><td class="muted">${esc(s.rule)} <i>Unreliable in: ${esc(s.lies.toLowerCase())}</i></td></tr>`).join("")}</tbody>
+      <table class="${acc ? "no-score" : ""}">
+        <thead><tr><th>Indicator</th><th>Reading</th><th class="num sc">Trend score</th><th>What it means</th></tr></thead>
+        <tbody>${r.sig.map((s) => `<tr><td class="ind-name">${esc(s.name)}</td><td data-label="Reading">${esc(s.value)}</td><td class="num sc" data-label="Trend score">${s.score.toFixed(0)}</td><td class="muted ind-rule">${esc(s.rule)} <i>Unreliable in: ${esc(s.lies.toLowerCase())}</i></td></tr>`).join("")}</tbody>
       </table>
     </details>`;
   priceChart($("#chart"), r);
-  box.querySelector(".close").onclick = () => { state.selected = null; render(); };
+  box.querySelector(".close").onclick = (e) => { e.stopPropagation(); select(state.selected); };
   ensureProfile(r.coin.id);
 }
 
@@ -490,8 +502,13 @@ $("#alert-btn").onclick = async () => {
   renderBell();
 };
 
+const MODE_HELP = {
+  accumulate: "Finds established coins that are cheap after a crash and showing signs of a bottom: for buying during a bear market and holding into the next bull run.",
+  trend: "Finds coins that are already rising strongly: for once a bull run is under way, to see which coins are leading. In a bear market few coins score well here, which is expected.",
+};
 function renderMode() {
   document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-selected", b.dataset.mode === state.mode));
+  $("#mode-help").textContent = MODE_HELP[state.mode];
   $("#weights-wrap").hidden = state.mode !== "trend";
 }
 
@@ -504,10 +521,21 @@ function render() {
   renderAdvanced();
 }
 
+const isPhone = () => matchMedia("(max-width: 560px)").matches;
+let scrollBeforeSheet = 0;
 function select(id, toggle = true) {
+  const wasOpen = !!state.selected;
   state.selected = toggle && state.selected === id ? null : id;
+  // phones: details open as a full-screen panel; closing returns to the same spot
+  if (isPhone() && state.selected && !wasOpen) scrollBeforeSheet = window.scrollY;
   render();
-  if (state.selected) $("#detail").scrollIntoView({ behavior: "smooth", block: "start" });
+  document.body.classList.toggle("sheet-open", isPhone() && !!state.selected);
+  if (!state.selected) {
+    if (isPhone() && wasOpen) window.scrollTo(0, scrollBeforeSheet);
+    return;
+  }
+  if (isPhone()) $("#detail").scrollTop = 0;
+  else $("#detail").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 document.addEventListener("click", (e) => {

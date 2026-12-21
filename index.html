@@ -15,6 +15,7 @@
         <button role="tab" data-mode="accumulate">Buy in the bear market</button>
         <button role="tab" data-mode="trend">Follow the trend</button>
       </div>
+      <p id="mode-help" class="mode-help"></p>
       <button id="alert-btn" class="bell" type="button"></button>
     </header>
 
@@ -27,23 +28,25 @@
     <!-- 1. The market -->
     <section id="market" class="card" hidden></section>
 
-    <!-- Live Bitcoin chart (TradingView, free embed) -->
-    <section id="live">
-      <h2>Bitcoin live chart</h2>
-      <p class="sub">Live from TradingView. The blue line is the 200-day average: price under it means a downtrend. Use the search box in the chart to look at any other coin.</p>
-      <div class="card tv-card"><div id="tv-chart" class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div></div></div>
-    </section>
 
     <!-- 2. Best setups -->
     <section id="best" hidden>
       <h2 id="best-title"></h2>
       <p class="sub" id="best-sub"></p>
       <div id="picks" class="picks"></div>
+      <button id="show-all" class="btn show-all" hidden></button>
       <p class="fine" id="spread"></p>
     </section>
 
     <!-- coin detail (opens when a coin is tapped) -->
     <section id="detail" class="card" hidden></section>
+
+    <!-- Live Bitcoin chart (TradingView, free embed) -->
+    <section id="live">
+      <h2>Bitcoin live chart</h2>
+      <p class="sub">Live from TradingView. The blue line is the 200-day average: price under it means a downtrend. Use the search box in the chart to look at any other coin.</p>
+      <div class="card tv-card"><div id="tv-chart" class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div></div></div>
+    </section>
 
     <!-- 3. Everything else -->
     <section id="all" hidden>
