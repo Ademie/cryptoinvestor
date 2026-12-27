@@ -208,6 +208,9 @@ async function collectList1() {
   const all = await get("cg", "https://api.coingecko.com/api/v3/coins/list?include_platform=true", { timeout: 90000 });
   if (all.error) throw new Error(`CoinGecko list: ${all.error}`);
   const mintOf = new Map(all.map((c) => [c.id, c.platforms?.solana]));
+  // top-100 coins of any kind that live on Solana
+  const top = await get("cg", "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=100&page=1");
+  if (Array.isArray(top)) state.big = [...new Set([...(state.big || []), ...top.map((c) => mintOf.get(c.id)).filter((m) => m && m !== "So11111111111111111111111111111111111111112")])];
   const out = [];
   for (const [i, c] of markets.entries()) {
     const mint = mintOf.get(c.id);
@@ -331,7 +334,7 @@ function judgeList2(r, exchanges) {
 function loadState() {
   const f = join(DIR, "state.json");
   const s = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : {};
-  return { coins: s.coins || {}, exchanges: s.exchanges || {} };
+  return { coins: s.coins || {}, exchanges: s.exchanges || {}, big: s.big || [] };
 }
 function saveState(state, coins, exchanges) {
   const today = new Date().toISOString().slice(0, 10);
@@ -411,6 +414,8 @@ const site = {
   everyHours: 6,
   checked: { established: list1.length, new: list2.length, poolsSeen: c2.poolsSeen },
   coins: coins.filter((c) => c.label !== "FAIL").map(forSite),
+  // every token ever checked, so the Portfolio tab keeps following a coin after it drops off the list
+  known: [...new Set([...Object.keys(state.coins), ...(state.big || [])])],
 };
 writeFileSync(join(DIR, "memecoins.json"), JSON.stringify(site));
 log(`done in ${summary.minutes} min, ${requests} requests`);

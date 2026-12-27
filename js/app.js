@@ -3,6 +3,7 @@ import { runScreen } from "./pipeline.js";
 import { loadMemes, renderMemes, closeMemeDetail } from "./memecoins.js";
 import { ACC_PILLARS, SIGNALS, SIGNAL_RULES, GATE_KEYS } from "./accumulation.js";
 import { loadTrack, exitRow, renderTrack } from "./track.js";
+import { showPortfolio } from "./portfolio.js";
 import { composite, marketRegime, PILLARS, ratingFor } from "./scoring.js";
 import { priceChart, fmtPrice } from "./chart.js";
 import { checkBuyZone, notifyEntered, alertsOn, alertsSupported, enableAlerts, disableAlerts, alertLog, recentEntries } from "./alerts.js";
@@ -507,6 +508,7 @@ $("#alert-btn").onclick = async () => {
 };
 
 const MODE_HELP = {
+  portfolio: "",
   memes: "Solana memecoins that pass every rule in your plan: established community coins that crashed but are still alive, and new coins that survived their launch.",
   accumulate: "Finds established coins that are cheap after a crash and showing signs of a bottom: for buying during a bear market and holding into the next bull run.",
   trend: "Finds coins that are already rising strongly: for once a bull run is under way, to see which coins are leading. In a bear market few coins score well here, which is expected.",
@@ -516,6 +518,8 @@ function renderMode() {
   $("#mode-help").textContent = MODE_HELP[state.mode];
   $("#weights-wrap").hidden = state.mode !== "trend";
   // memecoins have their own view; the coin list sections belong to the other two tabs
+  document.body.dataset.mode = state.mode; // the Portfolio tab hides everything else (see styles.css)
+  showPortfolio(state.mode === "portfolio");
   const memes = state.mode === "memes";
   $("#memes").hidden = !memes;
   if (memes) {
@@ -561,7 +565,7 @@ document.addEventListener("click", (e) => {
   if (m) {
     state.mode = m.dataset.mode;
     localStorage.setItem("cx-mode", state.mode);
-    if (state.results.length) { render(); if (state.mode !== "memes") loadProfiles(); } else renderMode();
+    if (state.results.length) { render(); if (!["memes", "portfolio"].includes(state.mode)) loadProfiles(); } else renderMode();
     return;
   }
   const item = e.target.closest("[data-id]");
