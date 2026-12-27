@@ -319,3 +319,18 @@ async function fetchGithubActivity(url) {
     stars: repos.reduce((a, r) => a + (r.stargazers_count || 0), 0),
   };
 }
+
+// Live dollar prices for any CoinGecko coins (Portfolio tab). Missing ones are simply absent.
+export async function fetchPrices(ids) {
+  const out = {};
+  for (let i = 0; i < ids.length; i += 200) {
+    const j = await cgGet(`/simple/price?ids=${ids.slice(i, i + 200).map(encodeURIComponent).join(",")}&vs_currencies=usd`).catch(() => ({}));
+    for (const k in j) if (j[k]?.usd > 0) out[k] = j[k].usd;
+  }
+  return out;
+}
+export const searchCoins = async (q) => (await cgGet(`/search?query=${encodeURIComponent(q)}`)).coins.slice(0, 8).map((c) => ({ id: c.id, s: c.symbol.toUpperCase(), n: c.name, img: c.large || c.thumb }));
+export const dayPrice = async (id, t) => {
+  const j = await cgGet(`/coins/${encodeURIComponent(id)}/market_chart/range?vs_currency=usd&from=${Math.floor(t) - 43200}&to=${Math.floor(t) + 43200}`);
+  return j.prices?.length ? j.prices.reduce((a, b) => (Math.abs(b[0] / 1000 - t) < Math.abs(a[0] / 1000 - t) ? b : a))[1] : null;
+};

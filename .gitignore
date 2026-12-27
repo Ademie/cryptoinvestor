@@ -24,3 +24,5 @@ scanner/record/
 market.json
 track.json
 backtest/data/
+scanner/coins.json
+coins.json

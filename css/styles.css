@@ -444,3 +444,34 @@ body[data-mode="portfolio"] :is(#alert-btn, #mode-help) { display: none; }
 .pclosed > summary { cursor: pointer; padding: 6px 2px; }
 .pwarn { font-size: 13px; color: var(--warn); }
 @media (max-width: 560px) { .mode button { padding: 8px 3px; font-size: 12.5px; } .ptotal { font-size: 36px; } .pbody { padding-left: 14px; } }
+
+.addrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.addrow .btn { height: 46px; }
+.chips#chips { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.chips#chips:empty { display: none; }
+#chips li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: 14px; }
+#chips li span { color: var(--text-secondary); font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+#chips button { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--text-secondary); cursor: pointer; padding: 4px 6px; }
+#keybox { display: grid; gap: 8px; }
+#keybox[hidden] { display: none; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.linkish.left { justify-self: start; font-size: 14px; }
+.cfound:empty { display: none; }
+.cfound { display: flex; flex-wrap: wrap; gap: 6px; }
+.cfound p { width: 100%; }
+.setpaid { display: grid; gap: 8px; margin-top: 8px; }
+.setpaid label { font-size: 13px; display: grid; gap: 4px; }
+.setpaid input { font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); color: inherit; min-width: 0; }
+.pwarn p { margin: 6px 2px; }
+
+.vd { font-style: normal; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; margin-left: 4px; white-space: nowrap; background: var(--surface-2); color: var(--text-secondary); vertical-align: 1px; }
+.vd.good { background: var(--good-bg); color: var(--good); }
+.vd.warn { background: var(--warn-bg); color: var(--warn); }
+.vd.bad { background: var(--bad-bg); color: var(--bad); }
+.vwhy { margin: 0 0 10px; font-size: 13.5px; }
+.pcmp { margin-top: 14px; }
+.pcmp p { margin: 6px 0; }
+.pset { display: grid; gap: 6px; margin: 12px 0; font-size: 13px; }
+.pset > span { color: var(--text-secondary); }
+.pset > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ptag { font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--surface-2); }

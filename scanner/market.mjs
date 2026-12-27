@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { runScreen } from "../js/pipeline.js";
+import { isExcluded } from "../js/data.js";
 import { fetchBtcHistory, btcIndicators, hotCount, step, INDICATORS, BREAK_DAYS, WARN_AT, NEAR_HIGH } from "./exit.mjs";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
@@ -54,6 +55,20 @@ const market = {
   hot: hotCount(now), warnAt: WARN_AT, nearHighPct: NEAR_HIGH * 100, belowHighPct: +(100 * (1 - now.p / now.high)).toFixed(1),
   indicators: INDICATORS.map((k) => ({ ...k, value: now[k.key] == null ? null : +now[k.key].toFixed(2), hot: now[k.key] != null && now[k.key] >= k.at })),
 };
+
+// ---------------- coin catalog (Portfolio tab) ----------------
+// The app's top 100 coins with their address on each network, so purchases can be recognised
+const CG = "https://api.coingecko.com/api/v3";
+const catalog = await (async () => {
+  const top = await getJSON(`${CG}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=200&page=1`), all = await getJSON(`${CG}/coins/list?include_platform=true`);
+  const where = new Map(all.map((c) => [c.id, c.platforms || {}]));
+  // digital dollars count as money; wrapped coins count as the real thing
+  const usd = ["tether", "usd-coin", "dai", "usds", "usdt0", "bridged-usdc-arbitrum", "bridged-usdc-polygon-pos-bridge", "first-digital-usd", "paypal-usd", "usd1-wlfi"].map((id) => ({ id, usd: 1, p: where.get(id) || {} }));
+  const wrapped = { weth: "ethereum", "wrapped-bitcoin": "bitcoin", "coinbase-wrapped-btc": "bitcoin", wbnb: "binancecoin", "wrapped-hype": "hyperliquid", "wrapped-avax": "avalanche-2", "wrapped-solana": "solana", "ethereum-wormhole": "ethereum", "wrapped-btc-wormhole": "bitcoin", "l2-standard-bridged-weth-base": "ethereum", "l2-standard-bridged-weth-optimism": "ethereum", "arbitrum-bridged-weth-arbitrum-one": "ethereum", "binance-bitcoin": "bitcoin", "binance-peg-weth": "ethereum" };
+  const extra = [...usd, ...Object.entries(wrapped).map(([id, as]) => ({ id, as, p: where.get(id) || {} }))].filter((c) => Object.keys(c.p).length);
+  return extra.concat(top.filter((c) => !isExcluded(c)).slice(0, 110).map((c) => ({ id: c.id, s: c.symbol.toUpperCase(), n: c.name, img: c.image, p: Object.fromEntries(Object.entries(where.get(c.id) || {}).filter(([k, v]) => k && v)) })));
+})().catch((e) => { console.log(`coin catalog unchanged: ${e.message}`); return null; });
+if (catalog) writeFileSync(join(DIR, "coins.json"), JSON.stringify(catalog));
 
 // ---------------- track record ----------------
 const rec = read("record.json", { started: today, entries: [] });

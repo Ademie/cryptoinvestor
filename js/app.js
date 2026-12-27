@@ -3,7 +3,7 @@ import { runScreen } from "./pipeline.js";
 import { loadMemes, renderMemes, closeMemeDetail } from "./memecoins.js";
 import { ACC_PILLARS, SIGNALS, SIGNAL_RULES, GATE_KEYS } from "./accumulation.js";
 import { loadTrack, exitRow, renderTrack } from "./track.js";
-import { showPortfolio } from "./portfolio.js";
+import { showPortfolio, setSignals } from "./portfolio.js";
 import { composite, marketRegime, PILLARS, ratingFor } from "./scoring.js";
 import { priceChart, fmtPrice } from "./chart.js";
 import { checkBuyZone, notifyEntered, alertsOn, alertsSupported, enableAlerts, disableAlerts, alertLog, recentEntries } from "./alerts.js";
@@ -103,6 +103,7 @@ async function load({ quiet = false } = {}) {
     });
     state.results = results;
     state.skipped = skipped;
+    setSignals(results, skipped);
     const btc = state.results.find((r) => r.coin.symbol.toLowerCase() === "btc");
     state.regime = { ...marketRegime(state.results, btc, global, universe), btcAbove: btc?.aboveSma200 };
     setStatus("");

@@ -1,14 +1,13 @@
-// Reads a Solana wallet's public history and works out what was bought, when, for how
-// much, and how it's doing. Read-only: it only ever sees the public address.
-//
-// Method (the same as Phantom's): average cost across all buys, fees included. Tokens that
-// arrive without being bought start at their market price that day. Moving tokens between
-// your own tracked wallets changes nothing.
+// Reads a Solana wallet's public history. Read-only: it only ever sees the public address.
+// js/ledger.js turns this and the other networks (js/chains.js) into purchases and profit.
 
 // Full history needs a personal (free) Helius key: the free anonymous services silently
 // return only the last few days, which would hide purchases.
 let rpcUrl = null, gap = 125, slot = 0;
-export function useKey(key) { rpcUrl = `https://mainnet.helius-rpc.com/?api-key=${encodeURIComponent(key)}`; }
+export const isHelius = (key) => /^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key);
+export function useKey(key) {
+  rpcUrl = isHelius(key) ? `https://mainnet.helius-rpc.com/?api-key=${key}` : `https://solana-mainnet.g.alchemy.com/v2/${encodeURIComponent(key)}`;
+}
 export function useRpc(url, perSecond) { rpcUrl = url; gap = 1000 / perSecond; } // for tests
 export class BadKey extends Error {}
 export const MAX_TX = 10000;
@@ -118,36 +117,12 @@ export async function syncWallets(wallets, cache, since, onProgress = () => {}) 
 }
 
 // ---------------- prices ----------------
-const candles = new Map();
-const STEPS = [["1m", 60, 6.5], ["5m", 300, 34], ["15m", 900, 103], ["30m", 1800, 207], ["1h", 3600, 415], ["4h", 14400, 1660], ["1d", DAY, 9000]];
-export async function solPriceAt(t) {
-  const age = (Date.now() / 1000 - t) / DAY, [name, step] = STEPS.find((s) => age < s[2]);
-  const from = Math.floor(t / (step * 500)) * step * 500, key = name + from;
-  if (!candles.has(key)) candles.set(key, (async () => {
-    const now = Math.floor(Date.now() / 1000), oldest = now - 9990 * step;
-    for (let i = 0; ; i++) {
-      try {
-        const r = await fetch(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=SOL_USDT&interval=${name}&from=${Math.max(from, oldest)}&to=${Math.min(from + step * 500, now)}`, { signal: AbortSignal.timeout(20000) });
-        if (!r.ok) throw new Error(`SOL price: HTTP ${r.status}`);
-        return (await r.json()).map((x) => [+x[0], +x[5], +x[2]]);
-      } catch (e) { if (i === 2) { candles.delete(key); throw e; } await sleep(1500); }
-    }
-  })());
-  const rows = await candles.get(key);
-  let best = rows[0];
-  for (const r of rows) if (r[0] <= t) best = r;
-  if (!best) throw new Error("no SOL price for that time");
-  // between the candle's open and close, by how far into it the trade was
-  const f = Math.min(1, Math.max(0, (t - best[0]) / step));
-  return best[1] + (best[2] - best[1]) * f;
-}
-
-// Name, logo and live price for tokens (Jupiter, then DexScreener for anything missing)
+// Name, logo and live price for Solana tokens (Jupiter, then DexScreener for anything missing)
 export async function tokenInfo(mints) {
   const out = {};
   for (let i = 0; i < mints.length; i += 90) {
     const j = await fetch(`https://lite-api.jup.ag/tokens/v2/search?query=${mints.slice(i, i + 90).join(",")}`, { signal: AbortSignal.timeout(15000) }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
-    for (const x of j) out[x.id] = { symbol: x.symbol, name: x.name, icon: x.icon, price: x.usdPrice ?? null };
+    for (const x of j) out[x.id] = { symbol: x.symbol, name: x.name, icon: x.icon, price: x.usdPrice ?? null, liq: x.liquidity ?? 0 };
   }
   const miss = mints.filter((m) => !(out[m]?.price > 0));
   for (let i = 0; i < miss.length; i += 30) {
@@ -157,7 +132,7 @@ export async function tokenInfo(mints) {
       const m = p.baseToken?.address, l = p.liquidity?.usd || 0;
       if (!m || !(+p.priceUsd > 0) || l < (liq[m] ?? 0)) continue;
       liq[m] = l;
-      out[m] = { symbol: p.baseToken.symbol, name: p.baseToken.name, icon: p.info?.imageUrl, ...out[m], price: +p.priceUsd };
+      out[m] = { symbol: p.baseToken.symbol, name: p.baseToken.name, icon: p.info?.imageUrl, ...out[m], price: +p.priceUsd, liq: l };
     }
   }
   return out;
@@ -181,96 +156,21 @@ export async function tokenPriceAt(mint, t) {
   return null;
 }
 
-// ---------------- purchases, sales and profit ----------------
-export async function buildPositions(cache, wallets, info, priceAt = tokenPriceAt, solAt = solPriceAt) {
-  const pos = {};
-  const of = (m) => (pos[m] ??= { mint: m, qty: 0, cost: 0, realised: 0, events: [] });
-  const txs = Object.entries(cache.txs).sort((a, b) => a[1].slot - b[1].slot || b[1].n - a[1].n);
-  const lastBal = {};
-  let gaps = 0;
-  for (const [sig, x] of txs) {
-    let sol = 0, fee = 0, usd = 0;
-    const tok = {};
-    for (const w of wallets) {
-      const d = x.d[w];
-      if (!d) continue;
-      sol += d.sol; fee += d.fee || 0;
-      for (const m in d.tok) STABLE.has(m) ? (usd += d.tok[m]) : (tok[m] = (tok[m] || 0) + d.tok[m]);
-    }
-    // Does each balance follow on from the last one we saw? If not, something happened that isn't
-    // in this history: tokens already held when tracking started, or a missing transaction.
-    for (const w of wallets) for (const [acc, [m, pre, post]] of Object.entries(x.d[w]?.acc || {})) {
-      const was = lastBal[acc], diff = pre - (was ?? 0);
-      lastBal[acc] = post;
-      if (m === WSOL || STABLE.has(m) || Math.abs(diff) <= 1e-9 + 1e-9 * Math.abs(pre)) continue;
-      if (was !== undefined) gaps++;
-      const e = { t: x.t, sig: null };
-      if (diff > 0) {
-        const p = await priceAt(m, x.t), usd = diff * (p ?? info[m]?.price ?? 0), q = of(m);
-        q.qty += diff; q.cost += usd;
-        q.events.push({ ...e, type: was === undefined ? "held" : "received", qty: diff, usd, est: p == null });
-      } else {
-        const q = of(m), had = Math.min(-diff, q.qty);
-        if (q.qty > 0) q.cost -= q.cost * (had / q.qty);
-        q.qty -= had;
-        q.events.push({ ...e, type: "sent", qty: -diff, usd: 0 });
-      }
-    }
-    const ins = Object.entries(tok).filter(([, q]) => q > 1e-9), outs = Object.entries(tok).filter(([, q]) => q < -1e-9);
-    if (!ins.length && !outs.length) continue;
-    const solUsd = await solAt(x.t);
-    // money that moved, leaving the network fee aside to decide what kind of transaction it was
-    const net = (sol + fee) * solUsd + usd, spent = -(sol * solUsd + usd), got = sol * solUsd + usd;
-    const base = { sig, t: x.t };
-    const now = (m) => info[m]?.price ?? null;
-    // market value on that day; if there's no history for it, today's price, marked as an estimate
-    const market = async ([m, q]) => { const p = await priceAt(m, x.t); return { usd: Math.abs(q) * (p ?? now(m) ?? 0), est: p == null }; };
-    const add = (m, q, cost, type, est) => { const p = of(m); p.qty += q; p.cost += cost; p.events.push({ ...base, type, qty: q, usd: cost, est }); };
-    const remove = (m, q, value, type, est) => {
-      const p = of(m), had = Math.min(q, p.qty), part = p.qty > 0 ? p.cost * (had / p.qty) : 0;
-      // tokens held before tracking began have no known cost: count only the part that does
-      const known = q > 0 ? value * (had / q) : 0;
-      if (type === "sell") p.realised += known - part;
-      p.qty -= had; p.cost -= part;
-      if (p.qty < 1e-9) { p.qty = 0; p.cost = 0; }
-      p.events.push({ ...base, type, qty: q, usd: value, gain: type === "sell" && had ? known - part : null, est, unknown: had < q * 0.999 });
-    };
-    const tiny = 0.01;
-    if (ins.length && outs.length) {
-      // one token swapped for another: valued at the market price of what was given
-      const vals = await Promise.all(outs.map(market)), total = vals.reduce((s, v) => s + v.usd, 0), est = vals.some((v) => v.est);
-      outs.forEach(([m, q], i) => remove(m, -q, vals[i].usd, "sell", vals[i].est));
-      const cost = Math.max(0, total + spent);
-      const w = ins.length > 1 ? await Promise.all(ins.map(market)) : [{ usd: 1 }], sum = w.reduce((s, v) => s + v.usd, 0) || 1;
-      ins.forEach(([m, q], i) => add(m, q, (cost * w[i].usd) / sum, "buy", est || ins.length > 1));
-    } else if (ins.length && net < -tiny) {
-      const w = ins.length > 1 ? await Promise.all(ins.map(market)) : [{ usd: 1 }], sum = w.reduce((s, v) => s + v.usd, 0) || 1;
-      ins.forEach(([m, q], i) => add(m, q, (spent * w[i].usd) / sum, "buy", ins.length > 1));
-    } else if (outs.length && net > tiny) {
-      const w = outs.length > 1 ? await Promise.all(outs.map(market)) : [{ usd: 1 }], sum = w.reduce((s, v) => s + v.usd, 0) || 1;
-      outs.forEach(([m, q], i) => remove(m, -q, (got * w[i].usd) / sum, "sell", outs.length > 1));
-    } else {
-      for (const e of ins) { const v = await market(e); add(e[0], e[1], v.usd, "received", v.est); }
-      for (const [m, q] of outs) remove(m, -q, 0, "sent", false);
-    }
-  }
-  return { pos, gaps };
-}
-
-// Exact balances straight from the chain, to catch anything the history missed
-export async function realBalances(cache, wallets) {
-  const accs = {};
+// Exact balances straight from the chain (SOL includes refundable token-account deposits)
+export async function solanaBalances(cache, wallets) {
+  const accs = {}, bal = {};
+  let sol = 0;
   for (const s in cache.txs) for (const w of wallets) for (const [a, [m]] of Object.entries(cache.txs[s].d[w]?.acc || {})) accs[a] = m;
-  const list = Object.keys(accs).filter((a) => accs[a] !== WSOL), bal = {};
+  const list = [...wallets, ...Object.keys(accs)];
   for (let i = 0; i < list.length; i += 100) {
     const r = await rpc("getMultipleAccounts", [list.slice(i, i + 100), { encoding: "jsonParsed" }]);
     r.value.forEach((v, k) => {
-      const m = accs[list[i + k]], p = v?.data?.parsed?.info;
-      bal[m] = (bal[m] || 0) + (p && wallets.includes(p.owner) ? Number(p.tokenAmount.amount) / 10 ** p.tokenAmount.decimals : 0);
+      const a = list[i + k], p = v?.data?.parsed?.info;
+      if (wallets.includes(a)) { sol += (v?.lamports || 0) / 1e9; return; }
+      if (!p || !wallets.includes(p.owner)) return;
+      sol += v.lamports / 1e9;
+      if (accs[a] !== WSOL) bal[accs[a]] = (bal[accs[a]] || 0) + Number(p.tokenAmount.amount) / 10 ** p.tokenAmount.decimals;
     });
   }
-  let sol = 0;
-  const w = await rpc("getMultipleAccounts", [wallets, { encoding: "base64" }]);
-  for (const v of w.value) sol += (v?.lamports || 0) / 1e9;
-  return { bal, sol };
+  return { sol, bal };
 }
