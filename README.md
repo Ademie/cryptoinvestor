@@ -40,3 +40,8 @@ a coin enters or leaves the buy zone.
 - `node telegram/setup.mjs --uninstall`: stop the checks and forget the bot
 
 `telegram/config.json` holds your bot token (private file, never share it).
+
+## Does it work?
+
+See [backtest/README.md](backtest/README.md). Every new signal is also logged on the
+[`record` branch](https://github.com/Ademie/cryptoinvestor/commits/record), with nothing removed.

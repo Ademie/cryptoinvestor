@@ -1,5 +1,5 @@
 # Publishes the web app to GitHub Pages, together with a fresh memecoin watchlist.
-# Only the page, styles, scripts and memecoins.json are published; everything else
+# Only the page, styles, scripts and three data files are published; everything else
 # in the repo (cheat sheet image, Telegram scripts, scanner code) stays off the site.
 name: Deploy site
 
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # only used to save the public track record to the `record` branch
   pages: write
   id-token: write
 
@@ -45,16 +45,46 @@ jobs:
         timeout-minutes: 40
         run: node scanner/scan.mjs
 
+      # the track record lives on its own branch, so every change to it is a dated commit
+      # (if it can't be reached, skip the update rather than start an empty record)
+      - name: Open the track record
+        id: record
+        continue-on-error: true
+        run: |
+          if git ls-remote --exit-code --heads origin record >/dev/null; then
+            git fetch -q --depth 1 origin record && git worktree add -q -B record scanner/record origin/record
+          elif [ $? -eq 2 ]; then
+            git worktree add -q --detach scanner/record && cd scanner/record && git checkout -q --orphan record && git rm -rfq .
+          else
+            exit 1
+          fi
+
+      - name: Update exit signal and track record
+        if: steps.record.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 8
+        run: node scanner/market.mjs
+
+      - name: Save the track record
+        if: steps.record.outcome == 'success'
+        continue-on-error: true
+        run: |
+          cd scanner/record
+          git add -A
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Record $(date -u +%F' '%H:%M) UTC"
+          git push -q origin HEAD:record
+
       - name: Collect site files
         run: |
           mkdir _site
           cp -r index.html sw.js css js .nojekyll _site/
-          if [ -f scanner/memecoins.json ]; then
-            cp scanner/memecoins.json _site/
-          else
-            # scan failed: keep showing the last published watchlist
-            curl -sf https://ademie.github.io/cryptoinvestor/memecoins.json -o _site/memecoins.json || echo "no previous watchlist"
-          fi
+          # if a step failed, keep showing the last published file
+          for f in memecoins market track; do
+            if [ -f scanner/$f.json ]; then cp scanner/$f.json _site/
+            else curl -sf https://ademie.github.io/cryptoinvestor/$f.json -o _site/$f.json || { rm -f _site/$f.json; echo "no previous $f.json"; }
+            fi
+          done
 
       - name: Stamp file addresses with this version
         # every deploy gets new script/style URLs, so browsers can never combine

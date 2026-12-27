@@ -355,3 +355,23 @@ li.con .mark { color: var(--bad); }
 .mupside { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--good-bg); font-size: 14px; }
 .mupside b { display: block; color: var(--good); }
 .mupside span { display: block; font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
+
+/* exit signal details and track record */
+.exit-dot.off { background: var(--text-secondary); }
+.exit-box > summary { list-style: none; cursor: pointer; }
+.exit-box > summary::-webkit-details-marker { display: none; }
+.xmore { font-size: 13px; text-decoration: underline; }
+.exit-box[open] .xmore { display: none; }
+.xlist { list-style: none; padding: 0; margin: 12px 0 8px; }
+.xlist li { display: grid; grid-template-columns: 1fr 90px 104px; gap: 10px; align-items: center; padding: 5px 0; font-size: 13px; }
+.xlist .xv { text-align: right; color: var(--text-secondary); }
+.xbar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.xbar i { display: block; height: 100%; background: var(--text-secondary); }
+.xlist .hot .xbar i { background: var(--bad-bar); }
+.xlist .hot .xv { color: var(--bad); font-weight: 600; }
+.ttable { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0; }
+.ttable th, .ttable td { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--border); }
+.ttable th { color: var(--text-secondary); font-size: 12px; }
+.tl > summary { cursor: pointer; }
+@media (max-width: 560px) { .xlist li { grid-template-columns: 1fr 56px 92px; gap: 8px; } }
+.linkish { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }

@@ -7,23 +7,21 @@
 //   node telegram/alerts.mjs --summary  send the current buy-zone list now
 //   node telegram/alerts.mjs --dry-run --test-hot   preview the exit alert with a simulated hot market
 //
-// Also the end-of-bull-run exit alert from the basket plan: one message when the
-// market runs hot (over 80% of coins above their 200-day average, or Bitcoin's Mayer
-// multiple above 2.4). It re-arms only after the market cools (under 60% and under 2.0).
+//   (or --test-break for the second step)
+//
+// Also the two-step bull-run exit alert. The signal itself is worked out on GitHub every
+// 6 hours (scanner/exit.mjs) and read from the website, so both always agree.
 
 import { CONFIG, STATE, readJSON, writeJSON, send, esc, money, stamp } from "./common.mjs";
 import { runScreen } from "../js/pipeline.js";
 import { fetchCoinInfo } from "../js/data.js";
-import { SIGNALS, SIGNAL_RULES } from "../js/accumulation.js";
-import { marketRegime } from "../js/scoring.js";
+import { SIGNALS, SIGNAL_RULES, GATE_KEYS } from "../js/accumulation.js";
 
 const DRY = process.argv.includes("--dry-run");
 const SUMMARY = process.argv.includes("--summary");
 const TEST_HOT = process.argv.includes("--test-hot");
-const HOT = { breadth: 80, mayer: 2.4 };
-const COOL = { breadth: 60, mayer: 2.0 };
+const TEST_BREAK = process.argv.includes("--test-break");
 const APP_URL = "https://ademie.github.io/cryptoinvestor/";
-const GATE_KEYS = ["score", "rank", "history", "recovery", "notDead", "notKnife"];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const cfg = readJSON(CONFIG);
@@ -71,20 +69,45 @@ function leftMessage(r) {
   ].join("\n");
 }
 
-function hotMessage(reg) {
-  const why = [];
-  if (reg.breadth > HOT.breadth) why.push(`${reg.breadth.toFixed(0)}% of the top coins are above their 200-day average (signal: over ${HOT.breadth}%)`);
-  if (reg.btcMayer > HOT.mayer) why.push(`Bitcoin's Mayer multiple is ${reg.btcMayer.toFixed(2)} (signal: over ${HOT.mayer})`);
-  return [
-    "🚨 <b>The market is running hot: your agreed exit signal has tripped.</b>",
-    "",
-    ...why.map((w) => `• ${esc(w)}`),
-    "",
-    "Your basket plan says: sell most of your memecoins now and keep a small moon bag only if you want to. Memecoins have usually fallen 80–95% after past cycle peaks.",
-    "",
-    "Nothing has been sold: the decision is yours. Signals like this have marked past tops but can fire early or late.",
-    `Details: ${APP_URL}`,
-  ].join("\n");
+const hotList = (m) => m.indicators.filter((k) => k.hot).map((k) => `• ${esc(k.name)}: ${k.value}${k.unit} (hot from ${k.at}${k.unit})`);
+const warnMessage = (m) => [
+  "🟠 <b>Early warning: the market is running hot.</b>", "",
+  `${m.hot} of ${m.indicators.length} market-top indicators are hot while Bitcoin is near its record high:`, ...hotList(m), "",
+  "This is step 1 of 2. In past cycles it often came close to a top, but in 2020 it came 6 to 12 months early. The exit signal is step 2, when the uptrend breaks.", "",
+  `Nothing has been sold: the decision is yours.\nDetails: ${APP_URL}`,
+].join("\n");
+const breakMessage = () => [
+  "🔴 <b>Exit signal: the bull run's uptrend has broken.</b>", "",
+  "After running hot, Bitcoin has closed below its 200-day average 5 days in a row.", "",
+  "Your plan says: sell most of your memecoins when the bull run ends. By this point in past cycles, altcoins were already 24–56% below their highs, and in 4 of 5 cases they were lower still a year later. The other time (July 2024) was a false alarm.", "",
+  `Nothing has been sold: the decision is yours.\nDetails: ${APP_URL}`,
+].join("\n");
+
+// Returns what to remember; sends a message only when a new step happens.
+async function exitAlerts(state) {
+  const seen = { warnedOn: state?.exit?.warnedOn ?? null, brokeOn: state?.exit?.brokeOn ?? null, staleOn: state?.exit?.staleOn ?? null };
+  const first = !state?.exit;
+  let m;
+  try {
+    const res = await fetch(`${APP_URL}market.json?t=${Date.now()}`, { signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    m = await res.json();
+  } catch (e) {
+    console.log(`${stamp()} exit signal unavailable: ${e.message}`);
+    return state?.exit; // unchanged; try again next hour
+  }
+  if (TEST_HOT) { for (const k of ["breadth", "fng"]) Object.assign(m.indicators.find((x) => x.key === k), { hot: true, value: k === "fng" ? 92 : 86 }); Object.assign(m, { hot: 2, warnedOn: "test" }); }
+  if (TEST_BREAK) m.brokeOn = "test";
+  const hours = (Date.now() - Date.parse(m.ranAt)) / 3.6e6;
+  if (hours > 48) {
+    if (!seen.staleOn) await out(`⚠️ The bull-run exit signal hasn't updated for ${Math.round(hours / 24)} days, so don't rely on it until this is fixed. Check: https://github.com/Ademie/cryptoinvestor/actions`);
+    return { ...seen, staleOn: m.ranAt };
+  }
+  // the very first run only remembers past events, unless a warning is active right now
+  if (m.warnedOn && m.warnedOn !== seen.warnedOn) await out(warnMessage(m));
+  if (m.brokeOn && m.brokeOn !== seen.brokeOn && (!first || TEST_BREAK)) await out(breakMessage());
+  console.log(`${stamp()} exit signal: ${m.hot}/${m.indicators.length} hot, stage ${m.stage}`);
+  return { warnedOn: m.warnedOn, brokeOn: m.brokeOn, staleOn: null };
 }
 
 function summaryMessage(buys, header) {
@@ -95,31 +118,17 @@ function summaryMessage(buys, header) {
 }
 
 async function main() {
-  const { results, global, universe } = await runScreen(size);
+  const { results } = await runScreen(size);
   if (results.length < 10) throw new Error(`only ${results.length} coins could be checked; skipping this run`);
   const buys = results.filter((r) => r.acc.signal === "buy");
   const state = readJSON(STATE);
-
-  // ---- end-of-bull-run exit alert ----
-  const btc = results.find((r) => r.coin.symbol.toLowerCase() === "btc");
-  const reg = { ...marketRegime(results, btc, global, universe) };
-  if (TEST_HOT) Object.assign(reg, { breadth: 86, btcMayer: 2.55 });
-  const hotNow = (reg.breadth ?? 0) > HOT.breadth || (reg.btcMayer ?? 0) > HOT.mayer;
-  const coolNow = (reg.breadth ?? 0) < COOL.breadth && (reg.btcMayer ?? 0) < COOL.mayer;
-  let hotAlerted = state?.hotAlerted ?? null;
-  if (hotNow && !hotAlerted) {
-    await out(hotMessage(reg));
-    hotAlerted = new Date().toISOString().slice(0, 10);
-  } else if (hotAlerted && coolNow) {
-    await out("🧊 The market has cooled down again (under 60% of coins in uptrends, Mayer multiple under 2.0). The end-of-bull-run exit alert is re-armed for the next cycle.");
-    hotAlerted = null;
-  }
-  console.log(`${stamp()} market: ${reg.breadth?.toFixed(0)}% above 200-day, BTC Mayer ${reg.btcMayer?.toFixed(2)}${hotAlerted ? " (exit alert sent " + hotAlerted + ")" : ""}`);
 
   if (SUMMARY) {
     await out(summaryMessage(buys, `📋 <b>Buy zone right now (${buys.length})</b>`));
     return;
   }
+
+  const exit = await exitAlerts(state);
 
   if (!state?.ids) {
     await out(summaryMessage(buys, `✅ <b>Buy-zone alerts are on.</b> I'll check every hour and message you when a coin enters or leaves the buy zone.\n\n<b>In the buy zone today (${buys.length}):</b>`));
@@ -131,7 +140,7 @@ async function main() {
     if (left.length) await out(left.map(leftMessage).join("\n\n"));
     console.log(`${stamp()} checked ${results.length} coins · buy zone ${buys.length} · entered ${entered.length} · left ${left.length}`);
   }
-  if (!DRY) writeJSON(STATE, { ids: buys.map((r) => r.coin.id), t: Date.now(), failures: 0, hotAlerted });
+  if (!DRY) writeJSON(STATE, { ids: buys.map((r) => r.coin.id), t: Date.now(), failures: 0, exit });
 }
 
 main().catch(async (e) => {

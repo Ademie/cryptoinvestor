@@ -1,7 +1,8 @@
 import { fetchCoinInfo, refreshPrices, sourceName, stats, resetStats, RateLimited, coingeckoPausedFor } from "./data.js";
 import { runScreen } from "./pipeline.js";
 import { loadMemes, renderMemes, closeMemeDetail } from "./memecoins.js";
-import { ACC_PILLARS, SIGNALS, SIGNAL_RULES } from "./accumulation.js";
+import { ACC_PILLARS, SIGNALS, SIGNAL_RULES, GATE_KEYS } from "./accumulation.js";
+import { loadTrack, exitRow, renderTrack } from "./track.js";
 import { composite, marketRegime, PILLARS, ratingFor } from "./scoring.js";
 import { priceChart, fmtPrice } from "./chart.js";
 import { checkBuyZone, notifyEntered, alertsOn, alertsSupported, enableAlerts, disableAlerts, alertLog, recentEntries } from "./alerts.js";
@@ -209,17 +210,6 @@ async function ensureProfile(id) {
 
 // ---------------------------------------------------------------- render
 
-// The basket plan's end-of-bull-run exit signal (same thresholds as the Telegram alert)
-function exitRow(g) {
-  const b = g.breadth ?? 0, m = g.btcMayer ?? 0;
-  const hot = b > 80 || m > 2.4;
-  return `<div class="exit ${hot ? "hot" : ""}">
-    <span class="exit-dot"></span>
-    <span><b>Bull-run exit signal: ${hot ? "tripped" : "not yet"}</b>
-    <span class="muted">${hot ? "Your plan says sell most memecoins now. " : ""}${b.toFixed(0)}% of coins in uptrends (trips at 80%) · Bitcoin Mayer multiple ${m ? m.toFixed(2) : "—"} (trips at 2.4)</span></span>
-  </div>`;
-}
-
 function renderMarket() {
   const g = state.regime;
   const v = marketVerdict(g);
@@ -235,7 +225,7 @@ function renderMarket() {
       <span><b>${g.above} of ${g.total}</b> coins in uptrends</span>
       ${g.btcDom ? `<span>Bitcoin is <b>${g.btcDom.toFixed(0)}%</b> of the market</span>` : ""}
     </div>
-    ${exitRow(g)}`;
+    ${exitRow()}`;
 }
 
 const scoreBadge = (s) => {
@@ -282,6 +272,7 @@ function renderPicks() {
     : anyBuy
       ? "These coins pass every bear-market buying rule. Tap one to see the reasons and risks."
       : "No coin passes every rule today. These are the closest. Tap one to see which rules they're missing.";
+  $("#track-note").hidden = !acc;
   $("#spread").innerHTML = acc && anyBuy
     ? "Spreading out: the app doesn't decide amounts. A common approach is splitting evenly across several buy-zone coins and buying in small amounts over weeks or months (dollar-cost averaging), instead of all at once."
     : "";
@@ -348,7 +339,7 @@ function renderDetail() {
   const s200 = r.sma200[r.sma200.length - 1];
   const vs200 = s200 ? (r.price / s200 - 1) * 100 : null;
   const sg = SIGNALS[a.signal];
-  const gateKeys = ["score", "rank", "history", "recovery", "notDead", "notKnife"];
+  const gateKeys = GATE_KEYS;
   const list = (items, cls, mark) => items.map((x) => `<li class="${cls}"><span class="mark">${mark}</span><span>${esc(x.text)} <small class="tag">${esc(x.tag)}</small></span></li>`).join("");
   const pillars = acc ? ACC_PILLARS : PILLARS;
   const pv = acc ? a.pillars : r.pillars;
@@ -614,6 +605,7 @@ function mountLiveChart() {
 
 mountLiveChart();
 loadMemes(() => { if (state.mode === "memes") renderMemes(); });
+loadTrack(() => { renderTrack(); if (state.regime) renderMarket(); });
 renderBell();
 // re-check every 10 minutes while the page is open: one small price request,
 // plus a few candles per coin once a day when the new daily candle closes

@@ -9,6 +9,8 @@ import { historicalVol } from "./indicators.js";
 export async function runScreen(size, onProgress = () => {}) {
   const [universe, global] = await Promise.all([fetchUniverse(size), fetchGlobal().catch(() => null)]);
   const btcBars = await fetchDaily("BTC");
+  const btc = universe.find((c) => c.symbol.toLowerCase() === "btc");
+  const btcDrop = btc?.ath && btc.current_price ? 100 * (1 - btc.current_price / btc.ath) : null;
   let done = 0;
   const analysed = await pool(universe, 6, async (coin) => {
     const bars = await fetchDaily(coin.symbol);
@@ -19,7 +21,7 @@ export async function runScreen(size, onProgress = () => {}) {
     // pegged assets (yield stablecoins, tokenised treasuries, gold) barely move: not a growth hold
     if (historicalVol(bars.map((b) => b.c), 365) < 12) return { skip: coin, why: "pegged to a stable asset" };
     const r = analyseCoin(coin, bars, btcBars);
-    r.acc = analyseAccumulation(coin, bars);
+    r.acc = analyseAccumulation(coin, bars, btcDrop);
     // signals use closed daily candles; the price shown is CoinGecko's live price
     r.closePrice = r.price;
     r.price = coin.current_price ?? r.price;

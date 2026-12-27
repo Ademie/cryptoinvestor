@@ -35,9 +35,13 @@ export const SIGNAL_RULES = [
   "Has survived a crash before: fell 50%+ and later climbed back near or above its old high",
   "Not down more than 95% (those rarely come back)",
   "Not in free fall right now",
+  "Bitcoin is at least 40% below its record high (a real bear market)",
 ];
+export const GATE_KEYS = ["score", "rank", "history", "recovery", "notDead", "notKnife", "bear"];
+export const BEAR_DROP = 40; // see backtest/README.md: buying outside bear markets did much worse
 
-export function analyseAccumulation(coin, bars) {
+// btcDrop: how far Bitcoin is below its record high, in % (null = unknown, rule not applied)
+export function analyseAccumulation(coin, bars, btcDrop = null) {
   const close = bars.map((b) => b.c), high = bars.map((b) => b.h), low = bars.map((b) => b.l), vol = bars.map((b) => b.v);
   const price = close[close.length - 1];
   const days = bars.length;
@@ -178,6 +182,7 @@ export function analyseAccumulation(coin, bars) {
   for (const p of ACC_PILLARS) { score += P[p.key] * p.weight; w += p.weight; }
   score /= w;
 
+  if (btcDrop !== null && btcDrop < BEAR_DROP) con(`Bitcoin is only ${Math.max(0, btcDrop).toFixed(0)}% below its record high, so this isn't a bear market. Buying then did much worse in past tests.`, "Market timing");
   const failedRecovery = !provenRecovery;
   const gates = {
     score: score >= 65,
@@ -186,6 +191,7 @@ export function analyseAccumulation(coin, bars) {
     recovery: !failedRecovery,
     notDead: dd > -95,
     notKnife: !knife,
+    bear: btcDrop === null || btcDrop >= BEAR_DROP,
   };
   // a short history or no proven recovery caps a coin at Watch; the rest are hard fails
   const hardFail = !gates.rank || !gates.notDead || (!athInWindow && recoveryRatio < 0.3) || days < 365;

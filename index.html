@@ -44,6 +44,7 @@
       <div id="picks" class="picks"></div>
       <button id="show-all" class="btn show-all" hidden></button>
       <p class="fine" id="spread"></p>
+      <p class="fine" id="track-note">In a 2020–2026 test, buy zone coins didn't reliably beat simply holding Bitcoin. <button type="button" class="linkish" id="track-link">See the track record</button></p>
     </section>
 
     <!-- coin detail (opens when a coin is tapped) -->
@@ -83,6 +84,10 @@
       <details>
         <summary>Alert history</summary>
         <div class="adv-body"><p class="muted small">Coins that entered or left the buy zone. The page re-checks every 10 minutes while it's open, and on every visit.</p><ul id="alert-log" class="alert-log"></ul></div>
+      </details>
+      <details id="track-box">
+        <summary>Track record: do these signals work?</summary>
+        <div class="adv-body prose" id="track"></div>
       </details>
       <details>
         <summary>How the signals work</summary>

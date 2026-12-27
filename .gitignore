@@ -18,3 +18,9 @@ scanner/report.html
 scanner/memecoins.json
 scanner/*.log
 memecoins.json
+scanner/market.json
+scanner/track.json
+scanner/record/
+market.json
+track.json
+backtest/data/
