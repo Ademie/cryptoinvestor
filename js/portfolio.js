@@ -7,6 +7,7 @@ import { NETWORKS, EVM, detect, readAddress } from "./chains.js";
 import { build } from "./ledger.js";
 import { fetchPrices, searchCoins, dayPrice, isPeer } from "./data.js";
 import { SIGNALS } from "./accumulation.js";
+import { looksSecret, forgetAddresses } from "./addresses.js";
 import { guideHtml, isCoin } from "./walletguide.js";
 
 const $ = (s) => document.querySelector(s);
@@ -373,12 +374,11 @@ export function showPortfolio(on) {
 // ---------------------------------------------------------------- actions
 
 const say = (t) => { const e = $("#perr"); if (e) e.textContent = t; };
-const phrase = (x) => x.trim().split(/\s+/).length > 5 || /^[5KL][1-9A-HJ-NP-Za-km-z]{50,51}$/.test(x.trim()) || /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(x.trim()) || /^[0-9a-f]{64}$/i.test(x.trim());
 const redraft = () => { const f = $("#pform"), key = f.key.value, since = f.since.value; draft.key = key; f.outerHTML = setupForm(); $("#pform").since.value = since; };
 
 async function saveSetup(f, act) {
   const a = f.a.value.trim(), key = f.key.value.trim();
-  if (phrase(a) || phrase(key)) { f.a.value = ""; f.key.value = ""; return say("Stop: that looks like a seed phrase or private key. Never paste it anywhere. I've cleared it, and it wasn't saved or sent."); }
+  if (looksSecret(a) || looksSecret(key)) { f.a.value = ""; f.key.value = ""; return say("Stop: that looks like a seed phrase or private key. Never paste it anywhere. I've cleared it, and it wasn't saved or sent."); }
   if (a) {
     const net = detect(a);
     if (!net) return say("I don't recognize that address. Copy it again from your wallet app's Receive screen.");
@@ -456,7 +456,7 @@ document.addEventListener("click", async (e) => {
   else if (act === "forget" && confirm("Remove your addresses, key and typed-in purchases from this browser? Your coins aren't affected.")) {
     for (const a of cfg.addrs) store.del(`addr:${a.net}:${a.address}:${cfg.since}`);
     store.del("wallet:" + cfg.addrs.filter((a) => a.net === "solana").map((a) => a.address).join(","));
-    cfg = { addrs: [], key: "", since: 0, manual: [], paid: {}, keep: [] }; localStorage.removeItem(CFG); data = null; screen = null; $("#portfolio").innerHTML = ""; render();
+    cfg = { addrs: [], key: "", since: 0, manual: [], paid: {}, keep: [] }; localStorage.removeItem(CFG); forgetAddresses(); data = null; screen = null; $("#portfolio").innerHTML = ""; render();
   }
 });
 document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.dataset?.slice) { e.preventDefault(); chosen = chosen === e.target.dataset.slice ? null : e.target.dataset.slice; render(); } });

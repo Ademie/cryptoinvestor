@@ -555,3 +555,11 @@ body[data-mode="portfolio"] :is(#alert-btn, #mode-help) { display: none; }
 .wline { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; font-size: 14px; }
 .wline .wmark { margin-top: 2px; }
 @media (prefers-color-scheme: dark) { .wmark.trust { background-color: #fff; border-radius: 4px; background-size: 11px 13px; } }
+
+/* your own address, on each coin */
+.waddr { display: grid; gap: 8px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; font-size: 14px; }
+.waddr p, .waddr .pbtns { margin: 0; }
+.waddr code { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; color: var(--text-secondary); }
+.waddr code b { color: var(--text-primary); }
+.waddr label { display: grid; gap: 6px; font-weight: 600; }
+.waddr input { font: inherit; font-weight: 400; font-size: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: inherit; width: 100%; box-sizing: border-box; }

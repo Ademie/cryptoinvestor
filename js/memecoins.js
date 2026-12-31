@@ -3,6 +3,7 @@
 // Shows only coins that pass every rule, plus a folded "nearly passing" list.
 
 import { memeMark, memeLine } from "./walletguide.js";
+import { addTokens } from "./addresses.js";
 import { byHighest } from "./multiple.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -28,6 +29,7 @@ export async function loadMemes(onChange) {
     const res = await fetch("memecoins.json", { cache: "no-cache" });
     if (!res.ok) throw new Error(res.status);
     data = await res.json();
+    addTokens([...(data.coins || []), ...(data.known || [])].map((c) => c.mint || c));
   } catch {
     failed = true;
   }
@@ -130,7 +132,7 @@ function renderMemeDetail() {
       <a class="btn" href="https://dexscreener.com/solana/${esc(c.mint)}" target="_blank" rel="noopener">Chart</a>
       <a class="btn" href="https://rugcheck.xyz/tokens/${esc(c.mint)}" target="_blank" rel="noopener">RugCheck</a>
       ${c.twitter ? `<a class="btn" href="${esc(c.twitter)}" target="_blank" rel="noopener">𝕏</a>` : ""}
-      <button class="btn" data-copy="${esc(c.mint)}">Copy address</button>
+      <button class="btn" data-copy="${esc(c.mint)}" title="Identifies the token, so you can find the real one. Never send coins to it.">Copy token ID (don't send to it)</button>
     </div>
     <div class="mchart"><iframe title="${esc(c.symbol)} price chart" loading="lazy" src="https://dexscreener.com/solana/${esc(c.mint)}?embed=1&theme=${dark ? "dark" : "light"}&info=0&trades=0"></iframe></div>
     <h3>Your rules</h3>
@@ -161,7 +163,7 @@ document.addEventListener("click", async (e) => {
   if (copy) {
     try { await navigator.clipboard.writeText(copy.dataset.copy); copy.textContent = "Copied ✓"; }
     catch { copy.textContent = "Copy failed"; }
-    setTimeout(() => (copy.textContent = "Copy address"), 2000);
+    setTimeout(() => (copy.textContent = "Copy token ID (don't send to it)"), 2000);
     return;
   }
   const m = e.target.closest("[data-meme]");

@@ -22,6 +22,7 @@ Then open http://127.0.0.1:8765. No install or API keys needed.
 - `js/compare.js` – size comparison for newer coins: price if it grew as big as a larger coin of the same kind (not backtested)
 - `js/kinds.js` – coin types for the labels and filters, from `kinds.json` (made by `scanner/kinds.mjs` on each scheduled update)
 - `js/walletguide.js` – which wallet and network holds each coin: the mark on every coin and the Portfolio tab's guide (hand-checked; date is in the file)
+- `js/addresses.js` – your own receiving address with a Copy button on each coin (saved in the browser; checks the format and refuses seed phrases and tokens' own addresses)
 - `js/data.js` – CoinGecko (coin list) + Binance, falling back to Gate.io (daily candles); cached 60 min; project links from CoinGecko and code activity from GitHub (cached 24 h)
 - `js/app.js` – page, plain-English summaries
 - `js/chart.js` – price chart with 50/200-day averages
