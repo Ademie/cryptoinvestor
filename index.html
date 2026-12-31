@@ -12,7 +12,8 @@
       <h1>Crypto buy signals for the long haul</h1>
       <p class="sub">Checks the top coins every day against a fixed set of rules built from the indicator cheat sheet, and explains each signal in plain English.</p>
       <div class="mode" role="tablist" aria-label="Strategy">
-        <button role="tab" data-mode="accumulate">Bear-market buys</button>
+        <button role="tab" data-mode="accumulate" aria-label="Bear-market buys"><span class="long">Bear-market buys</span><span class="short">Buys</span></button>
+        <button role="tab" data-mode="new">New coins</button>
         <button role="tab" data-mode="memes">Memecoins</button>
         <button role="tab" data-mode="trend">Trends</button>
         <button role="tab" data-mode="portfolio">Portfolio</button>
@@ -23,6 +24,11 @@
 
     <div id="status" class="status" hidden></div>
     <p id="fresh" class="fresh" hidden></p>
+
+    <!-- New coins and Memecoins tabs: their coins come before the market summary -->
+    <section id="newcoins" hidden></section>
+    <section id="memes" hidden></section>
+    <section id="meme-detail" class="card" hidden></section>
 
     <!-- buy-zone changes since the last check -->
     <section id="alerts" class="card alerts" hidden></section>
@@ -55,16 +61,13 @@
     <!-- Portfolio tab: your own wallets -->
     <section id="portfolio" hidden></section>
 
-    <!-- Memecoins tab: watchlist from the scheduled scan -->
-    <section id="memes" hidden></section>
-    <section id="meme-detail" class="card" hidden></section>
-
     <!-- 3. Everything else -->
     <section id="all" hidden>
       <div class="all-head">
         <h2>All coins</h2>
         <input id="search" type="search" placeholder="Find a coin" aria-label="Find a coin">
       </div>
+      <div id="types" class="types"></div>
       <div id="list" class="list"></div>
     </section>
 

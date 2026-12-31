@@ -26,3 +26,5 @@ track.json
 backtest/data/
 scanner/coins.json
 coins.json
+scanner/kinds.json
+kinds.json

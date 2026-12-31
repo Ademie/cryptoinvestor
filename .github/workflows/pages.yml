@@ -1,5 +1,5 @@
 # Publishes the web app to GitHub Pages, together with a fresh memecoin watchlist.
-# Only the page, styles, scripts and four data files are published; everything else
+# Only the page, styles, scripts and five data files are published; everything else
 # in the repo (cheat sheet image, Telegram scripts, scanner code) stays off the site.
 name: Deploy site
 
@@ -49,6 +49,11 @@ jobs:
         timeout-minutes: 40
         run: node scanner/scan.mjs
 
+      - name: Look up coin types
+        continue-on-error: true
+        timeout-minutes: 12
+        run: node scanner/kinds.mjs
+
       # the track record lives on its own branch, so every change to it is a dated commit
       # (if it can't be reached, skip the update rather than start an empty record)
       - name: Open the track record
@@ -84,7 +89,7 @@ jobs:
           mkdir _site
           cp -r index.html sw.js css js .nojekyll _site/
           # if a step failed, keep showing the last published file
-          for f in memecoins market track coins; do
+          for f in memecoins market track coins kinds; do
             if [ -f scanner/$f.json ]; then cp scanner/$f.json _site/
             else curl -sf https://ademie.github.io/cryptoinvestor/$f.json -o _site/$f.json || { rm -f _site/$f.json; echo "no previous $f.json"; }
             fi

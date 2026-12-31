@@ -275,12 +275,14 @@ export async function pool(items, limit, fn) {
   return out;
 }
 
+// Funds and wrapped tokens hold other assets, so their size isn't comparable
+export const isPeer = (c) => !isExcluded(c) && !/fund|treasury|liquidity provider/i.test(c.name);
+
 // The biggest coins of one kind (see js/compare.js), kept for a day
 export async function fetchKind(category) {
   return (await cached(`kind:${category}`, DAY, async () => {
     const rows = await cgGet(`/coins/markets?vs_currency=usd&category=${encodeURIComponent(category)}&order=market_cap_desc&per_page=40&page=1`);
-    // funds and wrapped tokens hold other assets, so their size isn't comparable
-    return rows.filter((c) => !isExcluded(c) && !/fund|treasury|liquidity provider/i.test(c.name)).map(({ id, name, market_cap }) => ({ id, name, market_cap }));
+    return rows.filter(isPeer).map(({ id, name, market_cap }) => ({ id, name, market_cap }));
   })).v;
 }
 
