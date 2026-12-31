@@ -19,6 +19,7 @@ Then open http://127.0.0.1:8765. No install or API keys needed.
 - `js/accumulation.js` – bear-market buy rules: Buy zone / Watch / Avoid, with reasons and risks
 - `js/scoring.js` – five checks (trend, momentum, price stretch, buying volume, stability) → 0–100 score
 - `js/multiple.js` – potential multiplier: record high ÷ your entry price, with how often past coins got there
+- `js/compare.js` – size comparison for newer coins: price if it grew as big as a larger coin of the same kind (not backtested)
 - `js/data.js` – CoinGecko (coin list) + Binance, falling back to Gate.io (daily candles); cached 60 min; project links from CoinGecko and code activity from GitHub (cached 24 h)
 - `js/app.js` – page, plain-English summaries
 - `js/chart.js` – price chart with 50/200-day averages
