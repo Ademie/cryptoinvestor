@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { multiple, xText, HISTORY, entryFor, setEntry } from "../js/multiple.js";
+import { multiple, xText, HISTORY, entryFor, setEntry, byHighest } from "../js/multiple.js";
 const coin = { ath: 100, ath_date: "2021-11-10" };
 assert.equal(multiple(coin, 50).x, 2);
 assert.equal(multiple(coin, 50).own, false);
@@ -14,4 +14,7 @@ assert.deepEqual([1.84, 12.4, 1234].map(xText), ["1.8×", "12×", "1,234×"]);
 const kv = {}; globalThis.localStorage = { getItem: (k) => kv[k] ?? null, setItem: (k, v) => { kv[k] = v; } };
 setEntry("a", "0.00001"); assert.equal(entryFor("a"), 0.00001);
 for (const bad of ["", "-3", "abc", "0"]) { setEntry("a", 5); setEntry("a", bad); assert.equal(entryFor("a"), null); }
+const list = [["a", 2], ["none", null], ["b", 9], ["c", 2]];
+assert.deepEqual(byHighest(list, (r) => r[1]).map((r) => r[0]), ["b", "a", "c", "none"]);
+assert.equal(list[0][0], "a"); // the original order isn't touched
 console.log("multiple: ok");
