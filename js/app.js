@@ -8,6 +8,7 @@ import { composite, marketRegime, PILLARS, ratingFor } from "./scoring.js";
 import { priceChart, fmtPrice } from "./chart.js";
 import { multiple, xText, entryFor, setEntry } from "./multiple.js";
 import { compareSizes, fullValue, isNewer, wantsCompare, kindsOf } from "./compare.js";
+import { loadKinds, kindsReady, groupsOf, inGroup, groupCounts, peersFor } from "./kinds.js";
 import { checkBuyZone, notifyEntered, alertsOn, alertsSupported, enableAlerts, disableAlerts, alertLog, recentEntries } from "./alerts.js";
 
 const $ = (s) => document.querySelector(s);
@@ -23,6 +24,8 @@ const state = {
   showAll: false,
   mode: localStorage.getItem("cx-mode") || "accumulate",
   info: {},
+  types: { all: "all", new: "all" }, // chosen type filter in each list
+  wide: null, // the top 100, for the New coins tab
   sizes: {}, // bigger coins of the same kind, by coin id
 };
 
@@ -117,7 +120,8 @@ async function load({ quiet = false } = {}) {
     render();
     renderAlerts();
     notifyEntered(state.changes.entered, (id) => { state.mode = "accumulate"; select(id, false); });
-    loadProfiles();
+    if (state.mode === "new") loadWide();
+    else if (state.mode !== "memes" && state.mode !== "portfolio") loadProfiles();
   } catch (e) {
     console.error(e);
     if (e instanceof RateLimited || e.message === "Failed to fetch") {
@@ -178,12 +182,15 @@ function renderFreshness() {
 }
 
 const SIG_ORDER = { buy: 0, watch: 1, avoid: 2 };
-const scored = () => {
-  const acc = state.mode === "accumulate";
-  return state.results
+const byAcc = () => state.mode === "accumulate" || state.mode === "new"; // buy-zone score, not trend score
+const findCoin = (id) => state.results.find((r) => r.coin.id === id) ?? state.wide?.results.find((r) => r.coin.id === id);
+const rank = (results) => {
+  const acc = byAcc();
+  return results
     .map((r) => ({ ...r, score: acc ? r.acc.score : composite(r.pillars, state.weights) }))
     .sort((a, b) => (acc ? SIG_ORDER[a.acc.signal] - SIG_ORDER[b.acc.signal] : 0) || b.score - a.score);
 };
+const scored = () => rank(state.results);
 
 // Socials and code activity for the coins on the shortlist, one request every 8 s
 // (CoinGecko's free tier is rate-limited). Clicking a coin fetches its own right away.
@@ -242,7 +249,7 @@ const signalBadge = (r) => {
   const sg = SIGNALS[r.acc.signal];
   return `<span class="score ${sg.cls}"><b>${r.acc.score.toFixed(0)}</b><small>${sg.label}</small></span>`;
 };
-const badge = (r) => (state.mode === "accumulate" ? signalBadge(r) : scoreBadge(r.score));
+const badge = (r) => (byAcc() ? signalBadge(r) : scoreBadge(r.score));
 
 function shortlist() {
   const all = scored();
@@ -294,14 +301,23 @@ function multResult(r) {
 const newer = (r) => isNewer(r.coin, r.acc.days);
 const rowNote = (r) => {
   const m = multOf(r);
-  return newer(r) ? "New: tap to compare size" : m?.past ? oddsText(m) : "";
+  return newer(r) ? "New coin" : m?.past ? oddsText(m) : "";
 };
+const typeLabel = (id) => groupsOf(id).slice(0, 1).map((g) => `<span class="row-type"> · ${g.label}</span>`).join("");
+const typeTags = (id) => groupsOf(id).map((g) => `<span class="mtag">${g.label}</span>`).join("");
+// the row of type buttons above a list; hidden until the types are published
+function typeBar(where, ids) {
+  if (!kindsReady()) return "";
+  const btn = (key, label, n) => `<button type="button" data-type="${key}" data-where="${where}" aria-pressed="${state.types[where] === key}">${label} <small>${n}</small></button>`;
+  return btn("all", "All", ids.length) + groupCounts(ids).map((g) => btn(g.key, g.label, g.n)).join("");
+}
 const fmtBig = (v) => (v >= 1e12 ? `$${(v / 1e12).toFixed(2)}T` : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : `$${Math.round(v / 1e6)}M`);
 
-// Finds the most specific kind that still has a bigger coin to compare with
+// Bigger coins of the same type: from the published list, or straight from CoinGecko without it
+const sizesOf = (r) => peersFor(r.coin.id, (peers) => compareSizes(r.coin, r.price, peers).length) ?? state.sizes[r.coin.id];
 async function ensureSizes(id) {
-  const r = state.results.find((x) => x.coin.id === id), info = state.info[id];
-  if (!r || !info || info.error || !wantsCompare(r.coin, r.acc.days, r.price)) return;
+  const r = findCoin(id), info = state.info[id];
+  if (kindsReady() || !r || !info || info.error || !wantsCompare(r.coin, r.acc.days, r.price)) return;
   if (!state.sizes[id] || state.sizes[id].error) {
     state.sizes[id] = { loading: true };
     try {
@@ -321,7 +337,7 @@ async function ensureSizes(id) {
 }
 
 function sizeResult(r) {
-  const s = state.sizes[r.coin.id], full = fullValue(r.coin);
+  const s = sizesOf(r), full = fullValue(r.coin);
   const head = `<h3>If it grew to the size of a bigger coin <small class="tag">what if, not tested</small></h3>`;
   if (!full) return `${head}<p class="muted small">Its total supply isn't published, so sizes can't be compared fairly.</p>`;
   if (!s || s.loading) return `${head}<p class="muted small"><span class="spinner"></span>Finding similar coins…</p>`;
@@ -369,7 +385,7 @@ function renderPicks() {
       <div class="pick ${state.selected === r.coin.id ? "sel" : ""}" data-id="${r.coin.id}" role="button" tabindex="0">
         <span class="rank">${i + 1}</span>
         <img src="${esc(r.coin.image)}" alt="">
-        <span class="pick-name">${multPill(r)}${esc(r.coin.name)}${isNew ? ' <span class="new">NEW</span>' : ""}<span class="pick-sub muted">${esc(r.coin.symbol.toUpperCase())} · ${fmtPrice(r.price)}</span></span>
+        <span class="pick-name">${multPill(r)}${esc(r.coin.name)}${isNew ? ' <span class="new">NEW</span>' : ""}<span class="pick-sub muted">${esc(r.coin.symbol.toUpperCase())} · ${fmtPrice(r.price)}${typeLabel(r.coin.id)}</span></span>
         ${badge(r)}
         <span class="pick-body">
           <span class="pick-why">${acc ? "✓ " : ""}${esc(why)}</span>
@@ -388,8 +404,11 @@ $("#show-all").onclick = () => {
 };
 
 function renderList() {
-  const f = state.filter.toLowerCase();
-  const list = scored().filter((r) => !f || r.coin.name.toLowerCase().includes(f) || r.coin.symbol.toLowerCase().includes(f));
+  const f = state.filter.toLowerCase(), all = scored();
+  if (!all.some((r) => inGroup(r.coin.id, state.types.all))) state.types.all = "all";
+  $("#types").innerHTML = typeBar("all", all.map((r) => r.coin.id));
+  // searching looks through every type
+  const list = all.filter((r) => (f || inGroup(r.coin.id, state.types.all)) && (!f || r.coin.name.toLowerCase().includes(f) || r.coin.symbol.toLowerCase().includes(f)));
   $("#all").hidden = false;
   $("#list").innerHTML =
     list
@@ -397,24 +416,25 @@ function renderList() {
         const rt = ratingFor(r.score);
         return `<button class="row ${state.selected === r.coin.id ? "sel" : ""}" data-id="${r.coin.id}">
           <img src="${esc(r.coin.image)}" alt="">
-          <span class="row-name"><span class="row-title">${multPill(r)}${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></span><span class="row-sig ${state.mode === "accumulate" ? SIGNALS[r.acc.signal].cls : rt.cls}">${state.mode === "accumulate" ? SIGNALS[r.acc.signal].label : rt.label}${rowNote(r) ? `<span class="row-odds"> · ${rowNote(r)}</span>` : ""}</span></span>
+          <span class="row-name"><span class="row-title">${multPill(r)}${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></span><span class="row-sig ${byAcc() ? SIGNALS[r.acc.signal].cls : rt.cls}">${byAcc() ? SIGNALS[r.acc.signal].label : rt.label}${typeLabel(r.coin.id)}${rowNote(r) ? `<span class="row-odds"> · ${rowNote(r)}</span>` : ""}</span></span>
           <span class="row-price">${fmtPrice(r.price)}</span>
-          <span class="meter"><span class="${state.mode === "accumulate" ? SIGNALS[r.acc.signal].cls : rt.cls}" style="width:${Math.max(3, r.score)}%"></span></span>
+          <span class="meter"><span class="${byAcc() ? SIGNALS[r.acc.signal].cls : rt.cls}" style="width:${Math.max(3, r.score)}%"></span></span>
           ${badge(r)}
         </button>`;
       })
       .join("") +
-    (state.skipped.length && !f
+    (state.skipped.length && !f && state.types.all === "all"
       ? `<p class="fine">Not scored: ${state.skipped.map((s) => `${esc(s.skip.name)} (${esc(s.why)})`).join(", ")}.</p>`
       : "");
 }
 
 function renderDetail() {
   const box = $("#detail");
-  const r = scored().find((x) => x.coin.id === state.selected);
-  if (!r) { box.hidden = true; return; }
+  const found = (state.mode === "new" ? newCoins().map((r) => r.coin.id).includes(state.selected) : state.results.some((r) => r.coin.id === state.selected)) && findCoin(state.selected);
+  if (!found) { box.hidden = true; return; }
+  const [r] = rank([found]);
   box.hidden = false;
-  const acc = state.mode === "accumulate";
+  const acc = byAcc();
   const a = r.acc;
   const s200 = r.sma200[r.sma200.length - 1];
   const vs200 = s200 ? (r.price / s200 - 1) * 100 : null;
@@ -432,6 +452,7 @@ function renderDetail() {
       <button class="close" aria-label="Close">×</button>
       <div class="detail-sub muted">${fmtPrice(r.price)} · #${r.coin.market_cap_rank} by market cap${vs200 !== null ? ` · ${Math.abs(vs200).toFixed(0)}% ${vs200 >= 0 ? "above" : "below"} its 200-day average` : ""}</div>
     </div>
+    ${kindsReady() ? `<div class="mtags types-line">${newer(r) ? `<span class="mtag t-new">New coin</span>` : ""}${typeTags(r.coin.id)}</div>` : ""}
     <div class="xbox">
       <h3>Potential multiplier</h3>
       <label>Your entry price, $ <input id="entry" type="number" inputmode="decimal" min="0" step="any" placeholder="${r.price}" value="${entryFor(r.coin.id) ?? ""}"></label>
@@ -471,7 +492,7 @@ function renderDetail() {
         <tbody>${r.sig.map((s) => `<tr><td class="ind-name">${esc(s.name)}</td><td data-label="Reading">${esc(s.value)}</td><td class="num sc" data-label="Trend score">${s.score.toFixed(0)}</td><td class="muted ind-rule">${esc(s.rule)} <i>Unreliable in: ${esc(s.lies.toLowerCase())}</i></td></tr>`).join("")}</tbody>
       </table>
     </details>`;
-  $("#entry").oninput = (e) => { setEntry(r.coin.id, e.target.value); $("#xresult").innerHTML = multResult(r); if ($("#sizes")) $("#sizes").innerHTML = sizeResult(r); renderPicks(); renderList(); };
+  $("#entry").oninput = (e) => { setEntry(r.coin.id, e.target.value); $("#xresult").innerHTML = multResult(r); if ($("#sizes")) $("#sizes").innerHTML = sizeResult(r); renderLists(); };
   priceChart($("#chart"), r);
   box.querySelector(".close").onclick = (e) => { e.stopPropagation(); select(state.selected); };
   ensureProfile(r.coin.id);
@@ -594,7 +615,70 @@ $("#alert-btn").onclick = async () => {
   renderBell();
 };
 
+// ---------------------------------------------------------------- New coins tab
+
+const newCoins = () => (state.wide ? rank(state.wide.results.filter(newer)) : []);
+let wideRun = null;
+// The tab covers the top 100 whatever size the main list uses
+function loadWide() {
+  if (state.size >= 100 && state.results.length) { state.wide = { results: state.results, skipped: state.skipped }; return renderNew(); }
+  if (wideRun) return;
+  let shown = 0;
+  wideRun = runScreen(100, (done, total) => {
+    if (!state.wide && state.mode === "new" && (done - shown >= 5 || done === total)) { shown = done; renderNew(`Checking the top 100 coins… ${done} of ${total}`); }
+  })
+    .then(({ results, skipped }) => { state.wide = { results, skipped }; if (state.mode === "new") render(); })
+    .catch((e) => {
+      console.error(e);
+      if (state.wide) return; // keep showing the last good list
+      const wait = Math.max(coingeckoPausedFor(), 20_000) + 3000;
+      renderNew("CoinGecko's free price service is busy. Trying again automatically in about a minute…");
+      setTimeout(() => { if (state.mode === "new" && !state.wide) loadWide(); }, wait);
+    })
+    .finally(() => { wideRun = null; });
+}
+
+const pricesFor = (days) => (days < 60 ? `${days} days` : `${Math.floor(days / 30.4)} months`) + " of prices";
+function newCard(r, i) {
+  const full = fullValue(r.coin), out = full && r.coin.market_cap > 0 ? Math.round((100 * r.coin.market_cap) / full) : null;
+  const s = sizesOf(r), list = s?.peers ? compareSizes(r.coin, entryFor(r.coin.id) ?? r.price, s.peers) : [];
+  const m = multOf(r);
+  return `<div class="pick ${state.selected === r.coin.id ? "sel" : ""}" data-id="${esc(r.coin.id)}" role="button" tabindex="0">
+    <span class="rank">${i + 1}</span>
+    <img src="${esc(r.coin.image)}" alt="">
+    <span class="pick-name">${esc(r.coin.name)}<span class="pick-sub muted">${esc(r.coin.symbol.toUpperCase())} · ${fmtPrice(r.price)}</span></span>
+    ${badge(r)}
+    <span class="pick-body">
+      <span class="mtags">${typeTags(r.coin.id)}<span class="mtag">${pricesFor(r.acc.days)}</span>${out !== null && out < 90 ? `<span class="mtag t-warn">${100 - out}% of tokens not released yet</span>` : ""}</span>
+      <span class="newx">${m ? `<span><b>${xText(m.x)}</b> back to its record high</span>` : ""}${list.map((p) => `<span><b>${xText(p.x)}</b> at the size of ${esc(p.name)}</span>`).join("")}</span>
+      ${s?.kind && !list.length ? `<span class="pick-why">Already one of the biggest of its type.</span>` : ""}
+    </span>
+  </div>`;
+}
+
+function renderNew(busy = "") {
+  const box = $("#newcoins");
+  if (!state.wide) {
+    box.innerHTML = `<h2>New coins</h2><p class="sub"><span class="spinner"></span>${esc(busy || "Checking the top 100 coins…")}</p>`;
+    return;
+  }
+  const all = newCoins(), ids = all.map((r) => r.coin.id);
+  if (!ids.some((id) => inGroup(id, state.types.new))) state.types.new = "all";
+  const list = all.filter((r) => inGroup(r.coin.id, state.types.new));
+  const young = state.wide.skipped.filter((s) => s.why === "too new").map((s) => s.skip);
+  box.innerHTML = `
+    <h2>${all.length ? `${all.length} new coin${all.length > 1 ? "s" : ""} in the top 100` : "No new coins in the top 100 right now"}</h2>
+    <p class="sub">Coins with under 2 years of prices. They can't reach the buy zone yet: the app waits for 2 years of prices and a recovery from a crash. Tap one for the details.</p>
+    <div class="types">${typeBar("new", ids)}</div>
+    <div class="picks">${list.map(newCard).join("")}</div>
+    ${young.length ? `<h3>Too new to score</h3>
+      <p class="muted small">In the top 100, but with under 4 months of prices, so there's nothing reliable to measure.</p>
+      <ul class="young">${young.map((c) => `<li><img src="${esc(c.image)}" alt=""><a href="https://www.coingecko.com/en/coins/${encodeURIComponent(c.id)}" target="_blank" rel="noopener">${esc(c.name)}</a> <span class="muted">${esc(c.symbol.toUpperCase())} · ${fmtPrice(c.current_price)}${typeLabel(c.id)}</span></li>`).join("")}</ul>` : ""}
+    <p class="fine">The × figures are what-if sums, not predictions. Releasing more tokens can push a price down.</p>`;
+}
+
 const MODE_HELP = {
+  new: "The youngest coins among the 100 biggest: what type they are, how much of their supply is still to come, and how they compare with bigger coins of the same type.",
   portfolio: "",
   memes: "Solana memecoins that pass every rule in your plan: established community coins that crashed but are still alive, and new coins that survived their launch.",
   accumulate: "Finds established coins that are cheap after a crash and showing signs of a bottom: for buying during a bear market and holding into the next bull run.",
@@ -607,10 +691,15 @@ function renderMode() {
   // memecoins have their own view; the coin list sections belong to the other two tabs
   document.body.dataset.mode = state.mode; // the Portfolio tab hides everything else (see styles.css)
   showPortfolio(state.mode === "portfolio");
-  const memes = state.mode === "memes";
+  const memes = state.mode === "memes", fresh = state.mode === "new";
   $("#memes").hidden = !memes;
+  $("#newcoins").hidden = !fresh;
+  // the coin details open under the list they belong to
+  const spot = $(fresh ? "#newcoins" : "#best");
+  if (spot.nextElementSibling !== $("#detail")) spot.after($("#detail"));
+  if (memes || fresh) for (const id of ["#best", "#all"]) $(id).hidden = true;
   if (memes) {
-    for (const id of ["#best", "#detail", "#all"]) $(id).hidden = true;
+    $("#detail").hidden = true;
     renderMemes();
   } else {
     closeMemeDetail();
@@ -618,12 +707,17 @@ function renderMode() {
   }
 }
 
+function renderLists() {
+  if (state.mode === "new") return renderNew();
+  renderPicks();
+  renderList();
+}
+
 function render() {
   renderMarket();
   if (state.mode !== "memes") {
-    renderPicks();
     renderDetail();
-    renderList();
+    renderLists();
   }
   renderAdvanced();
   renderMode();
@@ -652,7 +746,15 @@ document.addEventListener("click", (e) => {
   if (m) {
     state.mode = m.dataset.mode;
     localStorage.setItem("cx-mode", state.mode);
-    if (state.results.length) { render(); if (!["memes", "portfolio"].includes(state.mode)) loadProfiles(); } else renderMode();
+    if (state.results.length) { render(); if (["accumulate", "trend"].includes(state.mode)) loadProfiles(); } else renderMode();
+    if (state.mode === "new") { renderNew(); loadWide(); }
+    return;
+  }
+  const t = e.target.closest("button[data-type]");
+  if (t) {
+    state.types[t.dataset.where] = t.dataset.type;
+    if (t.dataset.where === "new") renderNew(); else renderList();
+    document.querySelector(`button[data-where="${t.dataset.where}"][data-type="${t.dataset.type}"]`)?.focus();
     return;
   }
   const item = e.target.closest("[data-id]");
@@ -695,6 +797,7 @@ function mountLiveChart() {
 }
 
 mountLiveChart();
+loadKinds(() => { if (state.results.length) render(); });
 loadMemes(() => { if (state.mode === "memes") renderMemes(); });
 loadTrack(() => { renderTrack(); if (state.regime) renderMarket(); });
 renderBell();

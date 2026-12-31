@@ -73,8 +73,10 @@ function card(c) {
 
 function nearRow(c) {
   const miss = c.failed.map(short).join(", ");
-  return `<button class="mnear" data-meme="${esc(c.mint)}">${logo(c, 28)}<span class="mname">${esc(c.name)} <span class="muted">${esc(c.symbol)}</span></span><span class="mmiss">misses: ${esc(miss)}</span></button>`;
+  return `<button class="mnear" data-meme="${esc(c.mint)}">${logo(c, 28)}<span class="mname">${esc(c.name)} <span class="muted">${esc(c.symbol)}</span>${c.list === 1 ? "" : ` <span class="mtag t-new">New</span>`}</span><span class="mmiss">misses: ${esc(miss)}</span></button>`;
 }
+
+const group = (title, about, coins, none) => `<h3 class="mgroup">${title} <span class="muted">${coins.length}</span></h3><p class="muted small">${coins.length ? about : none}</p><div class="mlist">${coins.map(card).join("")}</div>`;
 
 export function renderMemes() {
   const box = document.querySelector("#memes");
@@ -92,7 +94,8 @@ export function renderMemes() {
       <h2>${pass.length ? `${pass.length} memecoin${pass.length > 1 ? "s" : ""} worth a closer look` : "No memecoin passes every rule right now"}</h2>
       <p class="sub">Solana memecoins that pass every rule in your plan. Scanned ${ago(data.ranAt)}, every ${data.everyHours} hours; ${data.checked.established + data.checked.new} coins checked.</p>
     </div>
-    <div class="mlist">${pass.map(card).join("")}</div>
+    ${group("New memecoins", "7 to 60 days old, and still standing after their launch.", pass.filter((c) => c.list !== 1), "None pass every rule right now. The scan looks again every few hours.")}
+    ${group("Established memecoins", "Over a year old, crashed, and still active.", pass.filter((c) => c.list === 1), "None pass every rule right now.")}
     ${near.length ? `<details class="mnears"><summary>${near.length} more nearly pass (miss one rule)</summary><div class="mnearlist">${near.map(nearRow).join("")}</div></details>` : ""}
     <p class="fine">Passing the rules means worth a closer look, not a buy. Most memecoins fade, so the plan spreads money over many small, equal bets.</p>`;
   renderMemeDetail();
