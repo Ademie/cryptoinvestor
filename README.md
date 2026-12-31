@@ -18,6 +18,7 @@ Then open http://127.0.0.1:8765. No install or API keys needed.
 - `js/indicators.js` – indicator formulas (SMA, EMA, RSI, MACD, ADX, Ichimoku, OBV, CMF, Sharpe, Hurst…)
 - `js/accumulation.js` – bear-market buy rules: Buy zone / Watch / Avoid, with reasons and risks
 - `js/scoring.js` – five checks (trend, momentum, price stretch, buying volume, stability) → 0–100 score
+- `js/multiple.js` – potential multiplier: record high ÷ your entry price, with how often past coins got there
 - `js/data.js` – CoinGecko (coin list) + Binance, falling back to Gate.io (daily candles); cached 60 min; project links from CoinGecko and code activity from GitHub (cached 24 h)
 - `js/app.js` – page, plain-English summaries
 - `js/chart.js` – price chart with 50/200-day averages
@@ -40,6 +41,15 @@ a coin enters or leaves the buy zone.
 - `node telegram/setup.mjs --uninstall`: stop the checks and forget the bot
 
 `telegram/config.json` holds your bot token (private file, never share it).
+
+## Tests and deploys
+
+```bash
+for f in tests/*.test.mjs; do node "$f"; done
+```
+
+GitHub runs these on every pull request (`.github/workflows/test.yml`). Merging to `main` runs them
+again and then publishes the site; if a test fails, nothing is published.
 
 ## Does it work?
 

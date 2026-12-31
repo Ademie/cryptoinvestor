@@ -23,7 +23,7 @@ for(const t of months){
     let ath=ah.h,ad=ah.t; for(const d of sd) if(T(d)<=t){ const q=snaps[d].find(x=>x.id===c.id); if(q&&q.price>ath){ath=q.price;ad=T(d);} }
     const r=analyseAccumulation({ath,ath_date:iso(ad),atl_date:iso(al.t),market_cap_rank:c.rank},bars);
     const entry=k.b[e].o; const f={}; for(const h of [90,180,365]) if(t+h*DAY<=now){ const q=px(s,t+h*DAY); if(q) f[h]=q.p*(1-COST)/(entry*(1+COST))-1, q.dead&&(f.dead=true); }
-    const n=px(s,now); rows.push({t,name:c.name,sym:s,rank:c.rank,sig:r.signal,score:r.score,entry,f,now:n?n.p/entry-1:null,deadNow:!!n?.dead});
+    const n=px(s,now); rows.push({t,name:c.name,sym:s,rank:c.rank,sig:r.signal,score:r.score,ath,entry,f,now:n?n.p/entry-1:null,deadNow:!!n?.dead});
   }
 }
 fs.writeFileSync("rows.json",JSON.stringify(rows));
