@@ -24,6 +24,10 @@ export function multiple(coin, price, entry = null) {
 
 export const xText = (x) => (x >= 100 ? Math.round(x).toLocaleString("en-US") : x >= 10 ? x.toFixed(0) : x.toFixed(1)) + "×";
 
+// Highest first; coins without a figure go last, and ties keep their order
+export const byHighest = (list, value) =>
+  list.map((r) => [r, value(r) ?? -1]).sort((a, b) => b[1] - a[1]).map(([r]) => r);
+
 // your entry prices, kept in this browser only
 const KEY = "cx-entries";
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };

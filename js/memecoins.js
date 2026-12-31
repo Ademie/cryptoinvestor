@@ -2,6 +2,8 @@
 // regenerated every 6 hours by the GitHub workflow running scanner/scan.mjs).
 // Shows only coins that pass every rule, plus a folded "nearly passing" list.
 
+import { byHighest } from "./multiple.js";
+
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const usd = (x) => (x == null ? "—" : x >= 1e9 ? `$${(x / 1e9).toFixed(1)}B` : x >= 1e6 ? `$${(x / 1e6).toFixed(1)}M` : x >= 1e3 ? `$${Math.round(x / 1e3)}k` : `$${Math.round(x)}`);
 const ago = (iso) => {
@@ -73,7 +75,7 @@ function card(c) {
 
 function nearRow(c) {
   const miss = c.failed.map(short).join(", ");
-  return `<button class="mnear" data-meme="${esc(c.mint)}">${logo(c, 28)}<span class="mname">${esc(c.name)} <span class="muted">${esc(c.symbol)}</span>${c.list === 1 ? "" : ` <span class="mtag t-new">New</span>`}</span><span class="mmiss">misses: ${esc(miss)}</span></button>`;
+  return `<button class="mnear" data-meme="${esc(c.mint)}">${logo(c, 28)}<span class="mname">${esc(c.name)} <span class="muted">${esc(c.symbol)}</span>${c.list === 1 ? "" : ` <span class="mtag t-new">New</span>`}${c.peakX > 1.2 ? ` <small class="nearx">${xFmt(c.peakX)} to peak</small>` : ""}</span><span class="mmiss">misses: ${esc(miss)}</span></button>`;
 }
 
 const group = (title, about, coins, none) => `<h3 class="mgroup">${title} <span class="muted">${coins.length}</span></h3><p class="muted small">${coins.length ? about : none}</p><div class="mlist">${coins.map(card).join("")}</div>`;
@@ -87,12 +89,16 @@ export function renderMemes() {
     renderMemeDetail();
     return;
   }
-  const pass = data.coins.filter((c) => c.label === "PASS").sort((a, b) => b.daysPassing - a.daysPassing || a.list - b.list || (b.liq || 0) - (a.liq || 0));
-  const near = data.coins.filter((c) => c.label === "NEAR").sort((a, b) => (b.mcap || 0) - (a.mcap || 0));
+  const byX = localStorage.getItem("cx-sort") === "x"; // the "Sort by" choice, shared with the other tabs (js/app.js)
+  const order = (list) => (byX ? byHighest(list, (c) => c.peakX) : list);
+  const pass = order(data.coins.filter((c) => c.label === "PASS").sort((a, b) => b.daysPassing - a.daysPassing || a.list - b.list || (b.liq || 0) - (a.liq || 0)));
+  const near = order(data.coins.filter((c) => c.label === "NEAR").sort((a, b) => (b.mcap || 0) - (a.mcap || 0)));
   box.innerHTML = `
     <div class="mhead">
       <h2>${pass.length ? `${pass.length} memecoin${pass.length > 1 ? "s" : ""} worth a closer look` : "No memecoin passes every rule right now"}</h2>
       <p class="sub">Solana memecoins that pass every rule in your plan. Scanned ${ago(data.ranAt)}, every ${data.everyHours} hours; ${data.checked.established + data.checked.new} coins checked.</p>
+      <label class="sort">Sort by <select data-sort><option value="score">Longest passing</option><option value="x" ${byX ? "selected" : ""}>Highest multiplier</option></select></label>
+      ${byX ? `<p class="muted small sort-note">The highest multipliers are the coins furthest below their peak. Most memecoins never get back there.</p>` : ""}
     </div>
     ${group("New memecoins", "7 to 60 days old, and still standing after their launch.", pass.filter((c) => c.list !== 1), "None pass every rule right now. The scan looks again every few hours.")}
     ${group("Established memecoins", "Over a year old, crashed, and still active.", pass.filter((c) => c.list === 1), "None pass every rule right now.")}

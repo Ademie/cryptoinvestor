@@ -6,7 +6,7 @@ import { loadTrack, exitRow, renderTrack } from "./track.js";
 import { showPortfolio, setSignals } from "./portfolio.js";
 import { composite, marketRegime, PILLARS, ratingFor } from "./scoring.js";
 import { priceChart, fmtPrice } from "./chart.js";
-import { multiple, xText, entryFor, setEntry } from "./multiple.js";
+import { byHighest, multiple, xText, entryFor, setEntry } from "./multiple.js";
 import { compareSizes, fullValue, isNewer, wantsCompare, kindsOf } from "./compare.js";
 import { loadKinds, kindsReady, groupsOf, inGroup, groupCounts, peersFor } from "./kinds.js";
 import { checkBuyZone, notifyEntered, alertsOn, alertsSupported, enableAlerts, disableAlerts, alertLog, recentEntries } from "./alerts.js";
@@ -25,6 +25,7 @@ const state = {
   mode: localStorage.getItem("cx-mode") || "accumulate",
   info: {},
   types: { all: "all", new: "all" }, // chosen type filter in each list
+  sort: localStorage.getItem("cx-sort") || "score", // order of every coin list
   wide: null, // the top 100, for the New coins tab
   sizes: {}, // bigger coins of the same kind, by coin id
 };
@@ -305,6 +306,17 @@ const rowNote = (r) => {
 };
 const typeLabel = (id) => groupsOf(id).slice(0, 1).map((g) => `<span class="row-type"> · ${g.label}</span>`).join("");
 const typeTags = (id) => groupsOf(id).map((g) => `<span class="mtag">${g.label}</span>`).join("");
+// ---- order of the lists ----
+const sizeX = (r) => { const s = sizesOf(r); return s?.peers ? compareSizes(r.coin, entryFor(r.coin.id) ?? r.price, s.peers).at(-1)?.x : null; };
+const sorted = (list) =>
+  state.sort === "x" ? byHighest(list, (r) => multOf(r)?.x) :
+  state.sort === "size" && state.mode === "new" ? byHighest(list, sizeX) : list;
+const sortMenu = () => {
+  const opts = [["score", "Best score"], ["x", "Highest multiplier"], ...(state.mode === "new" && kindsReady() ? [["size", "Biggest size comparison"]] : [])];
+  return `<label class="sort">Sort by <select data-sort>${opts.map(([k, t]) => `<option value="${k}" ${state.sort === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>`;
+};
+const sortNote = () => (state.sort === "x" ? `<p class="muted small sort-note">The highest multipliers are the coins furthest below their record high. In past checks, those got back the least often.</p>` : "");
+
 // the row of type buttons above a list; hidden until the types are published
 function typeBar(where, ids) {
   if (!kindsReady()) return "";
@@ -372,7 +384,8 @@ function renderPicks() {
     ? "Spreading out: the app doesn't decide amounts. A common approach is splitting evenly across several buy-zone coins and buying in small amounts over weeks or months (dollar-cost averaging), instead of all at once."
     : "";
   const LIMIT = 6;
-  const visible = state.showAll ? top : top.slice(0, LIMIT);
+  $("#best-sort").innerHTML = sortMenu() + sortNote();
+  const ordered = sorted(top), visible = state.showAll ? ordered : ordered.slice(0, LIMIT);
   const more = $("#show-all");
   more.hidden = top.length <= LIMIT;
   more.textContent = state.showAll ? "Show fewer" : `Show all ${top.length}`;
@@ -407,8 +420,9 @@ function renderList() {
   const f = state.filter.toLowerCase(), all = scored();
   if (!all.some((r) => inGroup(r.coin.id, state.types.all))) state.types.all = "all";
   $("#types").innerHTML = typeBar("all", all.map((r) => r.coin.id));
+  $("#list-sort").innerHTML = sortMenu() + sortNote();
   // searching looks through every type
-  const list = all.filter((r) => (f || inGroup(r.coin.id, state.types.all)) && (!f || r.coin.name.toLowerCase().includes(f) || r.coin.symbol.toLowerCase().includes(f)));
+  const list = sorted(all).filter((r) => (f || inGroup(r.coin.id, state.types.all)) && (!f || r.coin.name.toLowerCase().includes(f) || r.coin.symbol.toLowerCase().includes(f)));
   $("#all").hidden = false;
   $("#list").innerHTML =
     list
@@ -664,12 +678,13 @@ function renderNew(busy = "") {
   }
   const all = newCoins(), ids = all.map((r) => r.coin.id);
   if (!ids.some((id) => inGroup(id, state.types.new))) state.types.new = "all";
-  const list = all.filter((r) => inGroup(r.coin.id, state.types.new));
+  const list = sorted(all.filter((r) => inGroup(r.coin.id, state.types.new)));
   const young = state.wide.skipped.filter((s) => s.why === "too new").map((s) => s.skip);
   box.innerHTML = `
     <h2>${all.length ? `${all.length} new coin${all.length > 1 ? "s" : ""} in the top 100` : "No new coins in the top 100 right now"}</h2>
     <p class="sub">Coins with under 2 years of prices. They can't reach the buy zone yet: the app waits for 2 years of prices and a recovery from a crash. Tap one for the details.</p>
     <div class="types">${typeBar("new", ids)}</div>
+    ${sortMenu()}${sortNote()}
     <div class="picks">${list.map(newCard).join("")}</div>
     ${young.length ? `<h3>Too new to score</h3>
       <p class="muted small">In the top 100, but with under 4 months of prices, so there's nothing reliable to measure.</p>
@@ -763,6 +778,14 @@ document.addEventListener("click", (e) => {
     if (state.mode !== "accumulate" && e.target.closest("#alerts, #alert-log")) { state.mode = "accumulate"; localStorage.setItem("cx-mode", state.mode); }
     select(item.dataset.id);
   }
+});
+document.addEventListener("change", (e) => {
+  if (!e.target.matches?.("[data-sort]")) return;
+  const box = e.target.closest("section").id;
+  state.sort = e.target.value;
+  localStorage.setItem("cx-sort", state.sort);
+  if (state.mode === "memes") renderMemes(); else renderLists();
+  document.querySelector(`#${box} [data-sort]`)?.focus();
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.matches("[data-id]")) select(e.target.dataset.id);
