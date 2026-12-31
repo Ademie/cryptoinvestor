@@ -6,3 +6,4 @@ python3 1-rankings.py
 node 2-prices.mjs
 node 3-signals.mjs
 node 4-strategies.mjs
+node 5-multiples.mjs

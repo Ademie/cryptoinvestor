@@ -20,7 +20,11 @@ concurrency:
   cancel-in-progress: false # never cut a running scan short
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
   deploy:
+    needs: test # nothing is published unless the tests pass
     runs-on: ubuntu-latest
     timeout-minutes: 50
     environment:

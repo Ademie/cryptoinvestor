@@ -6,6 +6,7 @@ import { loadTrack, exitRow, renderTrack } from "./track.js";
 import { showPortfolio, setSignals } from "./portfolio.js";
 import { composite, marketRegime, PILLARS, ratingFor } from "./scoring.js";
 import { priceChart, fmtPrice } from "./chart.js";
+import { multiple, xText, entryFor, setEntry } from "./multiple.js";
 import { checkBuyZone, notifyEntered, alertsOn, alertsSupported, enableAlerts, disableAlerts, alertLog, recentEntries } from "./alerts.js";
 
 const $ = (s) => document.querySelector(s);
@@ -263,6 +264,31 @@ const buildChip = (iso) => {
     `<span class="chip muted">⚠ No code updates since ${ago}</span>`;
 };
 
+// ---- potential multiplier (js/multiple.js) ----
+const multOf = (r) => multiple(r.coin, r.price, entryFor(r.coin.id));
+const peakWhen = (m) => (m.date ? new Date(m.date).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "");
+const oddsText = (m) => (!m.past ? "" : m.past.reached ? `${m.past.reached}% got there` : "none got there");
+const multPill = (r) => {
+  const m = multOf(r);
+  return m ? `<span class="xpill ${m.own ? "own" : ""}" title="If it returned to its record high, from ${m.own ? "your entry" : "today's price"} of ${fmtPrice(m.from)}">${xText(m.x)}</span> ` : "";
+};
+const multLine = (r) => {
+  const m = multOf(r);
+  if (!m) return "";
+  return `<span class="pick-x"><b>${xText(m.x)}</b> from ${m.own ? "your entry" : "today"} if it returns to its ${peakWhen(m)} high of ${fmtPrice(m.peak)} (CoinGecko).${m.past ? ` Of past coins this far down, ${oddsText(m)} within 2 years.` : ""}</span>`;
+};
+function multResult(r) {
+  const m = multOf(r);
+  if (!m) return `<p class="muted">No record high available for this coin.</p>`;
+  const h = m.past;
+  return `
+    <div class="xbig"><b>${xText(m.x)}</b><span>if it returns to its record high of ${fmtPrice(m.peak)}${m.date ? ` (${peakWhen(m)})` : ""}. $100 would become ${fmtUsd(100 * m.x)}, before fees and tax.</span></div>
+    ${h ? `<p class="xodds"><b>How often that happened:</b> ${h.reached ? `${h.reached}% of the time` : "never"} within 2 years, in ${h.n} past checks of top-50 coins ${h.to === Infinity ? `${h.from}× or more` : `${h.from}–${h.to}×`} below their high. The typical coin's best point was ${h.typical.toFixed(1)}×, and only if you sold at the very top.</p>`
+      : `<p class="xodds">Your entry is above the record high, so even a full recovery would be a loss.</p>`}
+    <p class="muted small">Check it: ${fmtPrice(m.peak)} ÷ ${fmtPrice(m.from)} = ${xText(m.x)} · <a href="https://www.coingecko.com/en/coins/${encodeURIComponent(r.coin.id)}" target="_blank" rel="noopener">record high on CoinGecko</a> · <a href="https://github.com/Ademie/cryptoinvestor/blob/main/backtest/README.md" target="_blank" rel="noopener">how the past odds were measured</a></p>`;
+}
+const fmtUsd = (v) => "$" + Math.round(v).toLocaleString("en-US");
+
 function renderPicks() {
   const acc = state.mode === "accumulate";
   const top = shortlist();
@@ -292,10 +318,11 @@ function renderPicks() {
       <div class="pick ${state.selected === r.coin.id ? "sel" : ""}" data-id="${r.coin.id}" role="button" tabindex="0">
         <span class="rank">${i + 1}</span>
         <img src="${esc(r.coin.image)}" alt="">
-        <span class="pick-name">${esc(r.coin.name)}${isNew ? ' <span class="new">NEW</span>' : ""}<span class="pick-sub muted">${esc(r.coin.symbol.toUpperCase())} · ${fmtPrice(r.price)}</span></span>
+        <span class="pick-name">${multPill(r)}${esc(r.coin.name)}${isNew ? ' <span class="new">NEW</span>' : ""}<span class="pick-sub muted">${esc(r.coin.symbol.toUpperCase())} · ${fmtPrice(r.price)}</span></span>
         ${badge(r)}
         <span class="pick-body">
           <span class="pick-why">${acc ? "✓ " : ""}${esc(why)}</span>
+          ${multLine(r)}
           ${warn}
           ${socialChips(r.coin.id)}
         </span>
@@ -319,7 +346,7 @@ function renderList() {
         const rt = ratingFor(r.score);
         return `<button class="row ${state.selected === r.coin.id ? "sel" : ""}" data-id="${r.coin.id}">
           <img src="${esc(r.coin.image)}" alt="">
-          <span class="row-name"><span class="row-title">${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></span><span class="row-sig ${state.mode === "accumulate" ? SIGNALS[r.acc.signal].cls : rt.cls}">${state.mode === "accumulate" ? SIGNALS[r.acc.signal].label : rt.label}</span></span>
+          <span class="row-name"><span class="row-title">${multPill(r)}${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></span><span class="row-sig ${state.mode === "accumulate" ? SIGNALS[r.acc.signal].cls : rt.cls}">${state.mode === "accumulate" ? SIGNALS[r.acc.signal].label : rt.label}${multOf(r)?.past ? `<span class="row-odds"> · ${oddsText(multOf(r))}</span>` : ""}</span></span>
           <span class="row-price">${fmtPrice(r.price)}</span>
           <span class="meter"><span class="${state.mode === "accumulate" ? SIGNALS[r.acc.signal].cls : rt.cls}" style="width:${Math.max(3, r.score)}%"></span></span>
           ${badge(r)}
@@ -354,6 +381,12 @@ function renderDetail() {
       <button class="close" aria-label="Close">×</button>
       <div class="detail-sub muted">${fmtPrice(r.price)} · #${r.coin.market_cap_rank} by market cap${vs200 !== null ? ` · ${Math.abs(vs200).toFixed(0)}% ${vs200 >= 0 ? "above" : "below"} its 200-day average` : ""}</div>
     </div>
+    <div class="xbox">
+      <h3>Potential multiplier</h3>
+      <label>Your entry price, $ <input id="entry" type="number" inputmode="decimal" min="0" step="any" placeholder="${r.price}" value="${entryFor(r.coin.id) ?? ""}"></label>
+      <span class="muted small">Leave empty to use today's price. Saved in this browser only.</span>
+      <div id="xresult">${multResult(r)}</div>
+    </div>
     ${acc ? `
       <div class="signal-banner ${sg.cls}"><b>${sg.icon} ${sg.label}</b>
         <span>${a.signal === "buy" ? "Passes every bear-market buying rule." : a.signal === "watch" ? `Passes the safety rules but not every buying rule yet (${gateKeys.filter((k) => !a.gates[k]).length} missing).` : "Fails at least one safety rule, or scores under 50."}</span></div>
@@ -386,6 +419,7 @@ function renderDetail() {
         <tbody>${r.sig.map((s) => `<tr><td class="ind-name">${esc(s.name)}</td><td data-label="Reading">${esc(s.value)}</td><td class="num sc" data-label="Trend score">${s.score.toFixed(0)}</td><td class="muted ind-rule">${esc(s.rule)} <i>Unreliable in: ${esc(s.lies.toLowerCase())}</i></td></tr>`).join("")}</tbody>
       </table>
     </details>`;
+  $("#entry").oninput = (e) => { setEntry(r.coin.id, e.target.value); $("#xresult").innerHTML = multResult(r); renderPicks(); renderList(); };
   priceChart($("#chart"), r);
   box.querySelector(".close").onclick = (e) => { e.stopPropagation(); select(state.selected); };
   ensureProfile(r.coin.id);
@@ -562,7 +596,7 @@ function select(id, toggle = true) {
 
 document.addEventListener("click", (e) => {
   if (e.target.closest("a")) return; // social links open in a new tab
-  const m = e.target.closest("[data-mode]");
+  const m = e.target.closest("button[data-mode]");
   if (m) {
     state.mode = m.dataset.mode;
     localStorage.setItem("cx-mode", state.mode);

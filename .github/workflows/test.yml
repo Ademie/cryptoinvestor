@@ -1,0 +1,30 @@
+# Checks the code on every pull request, and again before every deploy (pages.yml calls this).
+name: Tests
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check every script for syntax errors
+        run: |
+          for f in js/*.js sw.js scanner/*.mjs telegram/*.mjs backtest/*.mjs tests/*.mjs; do
+            node --check "$f"
+          done
+      - name: Run the tests
+        run: |
+          for f in tests/*.test.mjs; do
+            echo "== $f"
+            node "$f"
+          done

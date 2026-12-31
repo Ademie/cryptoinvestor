@@ -17,6 +17,24 @@ Figures are money back per dollar put in, ignoring tax:
 
 180 days after a signal, the typical buy-zone coin was down 14%, and 28% of them beat Bitcoin.
 
+## How often do coins get back to their record high?
+
+The app's multiplier is record high ÷ entry price. `5-multiples.mjs` checks every testable top-50
+coin on the 1st of each month, January 2020 to December 2024, against its daily closes over the
+next 2 years:
+
+| Multiplier to the old high | Checks | Got there within 2 years | Same, from 2022 on | Typical coin's best close |
+|---|---|---|---|---|
+| 1–2x | 494 | 66% | 56% | 1.8x |
+| 2–3x | 355 | 39% | 38% | 2.0x |
+| 3–5x | 379 | 22% | 11% | 1.7x |
+| 5–10x | 552 | 12% | 2% | 2.6x |
+| 10–20x | 372 | 6% | 3% | 3.8x |
+| 20x+ | 293 | 0% | 0% | 2.6x |
+
+The best close assumes selling at the exact top. Checks overlap (the same coin a month apart), so
+they are far fewer independent cases than the counts suggest.
+
 ## Method
 
 - **No hindsight in the picks.** Each month uses the coins that were in the top 50 at the time
