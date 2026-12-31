@@ -5,8 +5,9 @@ import * as store from "./store.js";
 import { useKey, useRpc, isHelius, BadKey, TooBig, checkKey, syncWallets, solanaBalances, tokenInfo, tokenPriceAt, STABLE } from "./wallet.js";
 import { NETWORKS, EVM, detect, readAddress } from "./chains.js";
 import { build } from "./ledger.js";
-import { fetchPrices, searchCoins, dayPrice } from "./data.js";
+import { fetchPrices, searchCoins, dayPrice, isPeer } from "./data.js";
 import { SIGNALS } from "./accumulation.js";
+import { guideHtml, isCoin } from "./walletguide.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -211,6 +212,15 @@ export function setSignals(results, skipped) {
   notRated = new Map(skipped.map((x) => [x.skip.id, x.why]));
   if (active && !screen && !setting) render();
 }
+// First thing you see before you have a wallet, below your coins once you do
+function drawGuide() {
+  const box = $("#wallet-guide"), main = $("#portfolio");
+  if (!box) return;
+  const coins = Object.values(cat?.byId || {}).filter((c) => isCoin(c.id) && isPeer({ id: c.id, symbol: c.s, name: c.n, current_price: 1 }));
+  const memes = cat ? [...cat.mints.values()].filter((c) => c?.label === "PASS").length : 0;
+  box.innerHTML = guideHtml(coins, memes, box.querySelector("details")?.open);
+  cfg.addrs.length || cfg.manual.length ? main.after(box) : main.before(box);
+}
 const memeOf = (coin) => { const m = coin.startsWith("solana:") ? coin.slice(7) : cat?.byId[coin]?.p.solana; return m && cat?.mints.has(m) ? { m, c: cat.mints.get(m) } : null; };
 function verdict(coin) {
   const r = screened.get(coin), k = memeOf(coin), out = [];
@@ -352,9 +362,11 @@ function render() {
 export function showPortfolio(on) {
   const was = active;
   active = on;
-  $("#portfolio").hidden = !on;
+  $("#portfolio").hidden = $("#wallet-guide").hidden = !on;
   if (!on || was) return;
   render();
+  drawGuide();
+  catalog().then(() => active && drawGuide()).catch(() => {});
   if (!data || Date.now() - data.at > 5 * 60_000) sync();
 }
 
