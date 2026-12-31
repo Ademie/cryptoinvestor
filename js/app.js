@@ -1,4 +1,4 @@
-import { fetchCoinInfo, refreshPrices, sourceName, stats, resetStats, RateLimited, coingeckoPausedFor } from "./data.js";
+import { fetchCoinInfo, fetchKind, refreshPrices, sourceName, stats, resetStats, RateLimited, coingeckoPausedFor } from "./data.js";
 import { runScreen } from "./pipeline.js";
 import { loadMemes, renderMemes, closeMemeDetail } from "./memecoins.js";
 import { ACC_PILLARS, SIGNALS, SIGNAL_RULES, GATE_KEYS } from "./accumulation.js";
@@ -7,6 +7,7 @@ import { showPortfolio, setSignals } from "./portfolio.js";
 import { composite, marketRegime, PILLARS, ratingFor } from "./scoring.js";
 import { priceChart, fmtPrice } from "./chart.js";
 import { multiple, xText, entryFor, setEntry } from "./multiple.js";
+import { compareSizes, fullValue, isNewer, wantsCompare, kindsOf } from "./compare.js";
 import { checkBuyZone, notifyEntered, alertsOn, alertsSupported, enableAlerts, disableAlerts, alertLog, recentEntries } from "./alerts.js";
 
 const $ = (s) => document.querySelector(s);
@@ -22,6 +23,7 @@ const state = {
   showAll: false,
   mode: localStorage.getItem("cx-mode") || "accumulate",
   info: {},
+  sizes: {}, // bigger coins of the same kind, by coin id
 };
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -204,11 +206,12 @@ async function loadProfiles() {
   }
 }
 async function ensureProfile(id) {
-  if (state.info[id]) return renderProfile();
+  if (state.info[id]) { renderProfile(); return ensureSizes(id); }
   $("#profile") && ($("#profile").innerHTML = `<span class="muted"><span class="spinner"></span>Loading project links…</span>`);
   try { state.info[id] = await fetchCoinInfo(id); }
   catch { state.info[id] = { error: true }; }
   renderProfile();
+  ensureSizes(id);
 }
 
 // ---------------------------------------------------------------- render
@@ -287,6 +290,54 @@ function multResult(r) {
       : `<p class="xodds">Your entry is above the record high, so even a full recovery would be a loss.</p>`}
     <p class="muted small">Check it: ${fmtPrice(m.peak)} ÷ ${fmtPrice(m.from)} = ${xText(m.x)} · <a href="https://www.coingecko.com/en/coins/${encodeURIComponent(r.coin.id)}" target="_blank" rel="noopener">record high on CoinGecko</a> · <a href="https://github.com/Ademie/cryptoinvestor/blob/main/backtest/README.md" target="_blank" rel="noopener">how the past odds were measured</a></p>`;
 }
+// ---- size comparison for newer coins (js/compare.js) ----
+const newer = (r) => isNewer(r.coin, r.acc.days);
+const rowNote = (r) => {
+  const m = multOf(r);
+  return newer(r) ? "New: tap to compare size" : m?.past ? oddsText(m) : "";
+};
+const fmtBig = (v) => (v >= 1e12 ? `$${(v / 1e12).toFixed(2)}T` : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : `$${Math.round(v / 1e6)}M`);
+
+// Finds the most specific kind that still has a bigger coin to compare with
+async function ensureSizes(id) {
+  const r = state.results.find((x) => x.coin.id === id), info = state.info[id];
+  if (!r || !info || info.error || !wantsCompare(r.coin, r.acc.days, r.price)) return;
+  if (!state.sizes[id] || state.sizes[id].error) {
+    state.sizes[id] = { loading: true };
+    try {
+      let found = { kind: null, peers: [] };
+      for (const [kind, category] of kindsOf(info.allCategories ?? [])) {
+        const peers = await fetchKind(category);
+        found = { kind, peers };
+        if (compareSizes(r.coin, r.price, peers).length) break;
+      }
+      state.sizes[id] = found;
+    } catch {
+      state.sizes[id] = { error: true };
+      setTimeout(() => { if (state.selected === id) ensureSizes(id); }, coingeckoPausedFor() + 3000);
+    }
+  }
+  if (state.selected === id && $("#sizes")) $("#sizes").innerHTML = sizeResult(r);
+}
+
+function sizeResult(r) {
+  const s = state.sizes[r.coin.id], full = fullValue(r.coin);
+  const head = `<h3>If it grew to the size of a bigger coin <small class="tag">what if, not tested</small></h3>`;
+  if (!full) return `${head}<p class="muted small">Its total supply isn't published, so sizes can't be compared fairly.</p>`;
+  if (!s || s.loading) return `${head}<p class="muted small"><span class="spinner"></span>Finding similar coins…</p>`;
+  if (s.error) return `${head}<p class="muted small">This will appear in a minute: CoinGecko's free service is busy.</p>`;
+  if (!s.kind) return `${head}<p class="muted small">CoinGecko doesn't list it in a category this app can compare.</p>`;
+  const from = entryFor(r.coin.id) ?? r.price, list = compareSizes(r.coin, from, s.peers);
+  const out = r.coin.market_cap > 0 ? Math.round((100 * r.coin.market_cap) / full) : null;
+  const page = (id, name) => `<a href="https://www.coingecko.com/en/coins/${encodeURIComponent(id)}" target="_blank" rel="noopener">${esc(name)}</a>`;
+  const mine = full * (from / r.coin.current_price);
+  return `${head}
+    ${list.length
+      ? `<ul class="sizes">${list.map((p) => `<li><b>${xText(p.x)}</b><span>at the size of ${page(p.id, p.name)} (${fmtBig(p.value)}). Its price would be ${fmtPrice(p.price)}.<small>${fmtBig(p.value)} ÷ ${fmtBig(mine)} = ${xText(p.x)}</small></span></li>`).join("")}</ul>`
+      : `<p>No coin of its kind is clearly bigger, so there's nothing to compare it with. It's already one of the largest.</p>`}
+    <p class="muted small">Kind: ${esc(s.kind)}. Counts all of ${esc(r.coin.name)}'s tokens, worth ${fmtBig(mine)} at ${entryFor(r.coin.id) ? "your entry" : "today's price"}.${out !== null && out < 90 ? ` Only ${out}% are in circulation: the rest can still be released and push the price down.` : ""} Being smaller doesn't mean it will catch up.</p>`;
+}
+
 const fmtUsd = (v) => "$" + Math.round(v).toLocaleString("en-US");
 
 function renderPicks() {
@@ -346,7 +397,7 @@ function renderList() {
         const rt = ratingFor(r.score);
         return `<button class="row ${state.selected === r.coin.id ? "sel" : ""}" data-id="${r.coin.id}">
           <img src="${esc(r.coin.image)}" alt="">
-          <span class="row-name"><span class="row-title">${multPill(r)}${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></span><span class="row-sig ${state.mode === "accumulate" ? SIGNALS[r.acc.signal].cls : rt.cls}">${state.mode === "accumulate" ? SIGNALS[r.acc.signal].label : rt.label}${multOf(r)?.past ? `<span class="row-odds"> · ${oddsText(multOf(r))}</span>` : ""}</span></span>
+          <span class="row-name"><span class="row-title">${multPill(r)}${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></span><span class="row-sig ${state.mode === "accumulate" ? SIGNALS[r.acc.signal].cls : rt.cls}">${state.mode === "accumulate" ? SIGNALS[r.acc.signal].label : rt.label}${rowNote(r) ? `<span class="row-odds"> · ${rowNote(r)}</span>` : ""}</span></span>
           <span class="row-price">${fmtPrice(r.price)}</span>
           <span class="meter"><span class="${state.mode === "accumulate" ? SIGNALS[r.acc.signal].cls : rt.cls}" style="width:${Math.max(3, r.score)}%"></span></span>
           ${badge(r)}
@@ -386,6 +437,7 @@ function renderDetail() {
       <label>Your entry price, $ <input id="entry" type="number" inputmode="decimal" min="0" step="any" placeholder="${r.price}" value="${entryFor(r.coin.id) ?? ""}"></label>
       <span class="muted small">Leave empty to use today's price. Saved in this browser only.</span>
       <div id="xresult">${multResult(r)}</div>
+      ${wantsCompare(r.coin, r.acc.days, r.price) ? `<div id="sizes">${sizeResult(r)}</div>` : ""}
     </div>
     ${acc ? `
       <div class="signal-banner ${sg.cls}"><b>${sg.icon} ${sg.label}</b>
@@ -419,7 +471,7 @@ function renderDetail() {
         <tbody>${r.sig.map((s) => `<tr><td class="ind-name">${esc(s.name)}</td><td data-label="Reading">${esc(s.value)}</td><td class="num sc" data-label="Trend score">${s.score.toFixed(0)}</td><td class="muted ind-rule">${esc(s.rule)} <i>Unreliable in: ${esc(s.lies.toLowerCase())}</i></td></tr>`).join("")}</tbody>
       </table>
     </details>`;
-  $("#entry").oninput = (e) => { setEntry(r.coin.id, e.target.value); $("#xresult").innerHTML = multResult(r); renderPicks(); renderList(); };
+  $("#entry").oninput = (e) => { setEntry(r.coin.id, e.target.value); $("#xresult").innerHTML = multResult(r); if ($("#sizes")) $("#sizes").innerHTML = sizeResult(r); renderPicks(); renderList(); };
   priceChart($("#chart"), r);
   box.querySelector(".close").onclick = (e) => { e.stopPropagation(); select(state.selected); };
   ensureProfile(r.coin.id);

@@ -490,3 +490,10 @@ body[data-mode="portfolio"] :is(#alert-btn, #mode-help) { display: none; }
 .xbig b { font-size: 32px; color: var(--ok); }
 .xodds { margin: 10px 0 6px; font-size: 14px; }
 @media (max-width: 560px) { .xbox input { font-size: 16px; } }
+
+/* size comparison */
+#sizes { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.sizes { list-style: none; margin: 0 0 10px; padding: 0; }
+.sizes li { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: baseline; padding: 6px 0; font-size: 14px; }
+.sizes li > b { font-size: 20px; color: var(--ok); }
+.sizes small { display: block; color: var(--text-secondary); font-size: 12px; }

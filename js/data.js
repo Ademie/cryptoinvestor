@@ -275,10 +275,19 @@ export async function pool(items, limit, fn) {
   return out;
 }
 
+// The biggest coins of one kind (see js/compare.js), kept for a day
+export async function fetchKind(category) {
+  return (await cached(`kind:${category}`, DAY, async () => {
+    const rows = await cgGet(`/coins/markets?vs_currency=usd&category=${encodeURIComponent(category)}&order=market_cap_desc&per_page=40&page=1`);
+    // funds and wrapped tokens hold other assets, so their size isn't comparable
+    return rows.filter((c) => !isExcluded(c) && !/fund|treasury|liquidity provider/i.test(c.name)).map(({ id, name, market_cap }) => ({ id, name, market_cap }));
+  })).v;
+}
+
 // Project profile: description, socials and GitHub activity (CoinGecko /coins/{id}).
 // Fetched only when shown, and kept for 24 hours.
 export async function fetchCoinInfo(id) {
-  return (await cached(`info:${id}`, TTL.info, () => loadCoinInfo(id))).v;
+  return (await cached(`info2:${id}`, TTL.info, () => loadCoinInfo(id))).v;
 }
 async function loadCoinInfo(id) {
   const d = await cgGet(
@@ -290,6 +299,7 @@ async function loadCoinInfo(id) {
   const info = {
     about: desc ? desc.split(/(?<=\.)\s/).slice(0, 2).join(" ") : null,
     categories: (d.categories || []).filter(Boolean).slice(0, 3),
+    allCategories: (d.categories || []).filter(Boolean),
     twitter: L.twitter_screen_name || null,
     website: first(L.homepage),
     telegram: L.telegram_channel_identifier || null,
