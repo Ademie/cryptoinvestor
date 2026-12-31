@@ -1,6 +1,8 @@
 // "Which wallet do I need?" card in the Portfolio tab: the fewest wallets that hold the app's coins.
 // A coin only counts for a wallet when that company's own pages or published code show it.
 // Everything else is listed as not confirmed. Recheck the lists when CHECKED gets old.
+import { addressBox, addTokens } from "./addresses.js";
+
 export const CHECKED = "31 December 2026";
 
 // Coins that live on their own network, and that network's name in Trust Wallet
@@ -58,7 +60,7 @@ export function cover(coins) {
 
 // ---- the small wallet mark on every coin ----
 let places = null; // coin id → its networks, from coins.json
-export const setPlaces = (coins) => { places = Object.fromEntries(coins.filter((c) => c.id && c.p).map((c) => [c.id, c.p])); };
+export const setPlaces = (coins) => { places = Object.fromEntries(coins.filter((c) => c.id && c.p).map((c) => [c.id, c.p])); addTokens(coins.flatMap((c) => Object.values(c.p || {}))); };
 export async function loadPlaces(done) {
   try {
     const res = await fetch("coins.json", { cache: "no-cache" });
@@ -71,7 +73,7 @@ const mark = (w) => {
 };
 export const walletMark = (id) => { const w = whereToHold(id, places?.[id]); return w.wallet === "unsure" ? "" : ` ${mark(w)}`; };
 export const memeMark = () => ` ${mark({ wallet: "trust", name: "Trust Wallet", network: "Solana" })}`;
-const line = (w) => `<div class="wline">${w.name ? `${w.wallet === "trust" ? mark(w) : ""}<span>Keep it in <b>${w.name}</b>. Network to pick: <b>${w.network}</b>.${w.why ? ` ${w.why}` : ""}</span>` : "<span>No wallet checked for this coin yet. Look on the project's own website.</span>"}</div>`;
+const line = (w) => `<div class="wline">${w.name ? `${w.wallet === "trust" ? mark(w) : ""}<span>Keep it in <b>${w.name}</b>. Network to pick: <b>${w.network}</b>.${w.why ? ` ${w.why}` : ""}</span>` : "<span>No wallet checked for this coin yet. Look on the project's own website.</span>"}</div>${w.name ? addressBox(w) : ""}`;
 export const walletLine = (id) => line(whereToHold(id, places?.[id]));
 export const memeLine = () => line({ wallet: "trust", name: "Trust Wallet", network: "Solana" });
 
