@@ -379,7 +379,7 @@ li.con .mark { color: var(--bad); }
 /* ---------- portfolio tab ---------- */
 :root { --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2; --c8: #ec4647; }
 @media (prefers-color-scheme: dark) { :root { --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23; --c7: #9887ef; --c8: #eb6263; } }
-body[data-mode="portfolio"] main > :not(header):not(#portfolio) { display: none !important; }
+body[data-mode="portfolio"] main > :not(header):not(#portfolio):not(#wallet-guide) { display: none !important; }
 body[data-mode="portfolio"] :is(#alert-btn, #mode-help) { display: none; }
 #portfolio { margin-top: 4px; }
 .pform { display: grid; gap: 14px; }
@@ -528,3 +528,20 @@ body[data-mode="portfolio"] :is(#alert-btn, #mode-help) { display: none; }
 .sort { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 14px; color: var(--text-secondary); }
 .sort-note { margin: 0 0 12px; }
 .nearx { color: var(--good); font-weight: 600; }
+
+/* which wallet do I need */
+#wallet-guide { margin: 4px 0 14px; font-size: 14px; }
+#portfolio + #wallet-guide { margin-top: 14px; }
+#wallet-guide h2 { margin: 0; }
+#wallet-guide p { margin: 8px 0; }
+#wallet-guide .wlead { font-size: 15px; }
+#wallet-guide .how { margin: 10px 0; }
+#wallet-guide .how ul { margin: 6px 0; padding-left: 18px; }
+.wlist { margin: 12px 0; padding-left: 20px; }
+.wlist li + li { margin-top: 10px; }
+.wlist p { margin: 2px 0 0 !important; }
+.wnets { margin: 10px 0; }
+.wnets > div { display: grid; grid-template-columns: 150px 1fr; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.wnets dt { color: var(--text-secondary); }
+.wnets dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .wnets > div { grid-template-columns: 110px 1fr; } }
