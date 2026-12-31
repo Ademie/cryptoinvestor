@@ -8,6 +8,7 @@ import { composite, marketRegime, PILLARS, ratingFor } from "./scoring.js";
 import { priceChart, fmtPrice } from "./chart.js";
 import { byHighest, multiple, xText, entryFor, setEntry } from "./multiple.js";
 import { compareSizes, fullValue, isNewer, wantsCompare, kindsOf } from "./compare.js";
+import { loadPlaces, walletMark, walletLine } from "./walletguide.js";
 import { loadKinds, kindsReady, groupsOf, inGroup, groupCounts, peersFor } from "./kinds.js";
 import { checkBuyZone, notifyEntered, alertsOn, alertsSupported, enableAlerts, disableAlerts, alertLog, recentEntries } from "./alerts.js";
 
@@ -398,7 +399,7 @@ function renderPicks() {
       <div class="pick ${state.selected === r.coin.id ? "sel" : ""}" data-id="${r.coin.id}" role="button" tabindex="0">
         <span class="rank">${i + 1}</span>
         <img src="${esc(r.coin.image)}" alt="">
-        <span class="pick-name">${multPill(r)}${esc(r.coin.name)}${isNew ? ' <span class="new">NEW</span>' : ""}<span class="pick-sub muted">${esc(r.coin.symbol.toUpperCase())} · ${fmtPrice(r.price)}${typeLabel(r.coin.id)}</span></span>
+        <span class="pick-name">${multPill(r)}${esc(r.coin.name)}${walletMark(r.coin.id)}${isNew ? ' <span class="new">NEW</span>' : ""}<span class="pick-sub muted">${esc(r.coin.symbol.toUpperCase())} · ${fmtPrice(r.price)}${typeLabel(r.coin.id)}</span></span>
         ${badge(r)}
         <span class="pick-body">
           <span class="pick-why">${acc ? "✓ " : ""}${esc(why)}</span>
@@ -430,7 +431,7 @@ function renderList() {
         const rt = ratingFor(r.score);
         return `<button class="row ${state.selected === r.coin.id ? "sel" : ""}" data-id="${r.coin.id}">
           <img src="${esc(r.coin.image)}" alt="">
-          <span class="row-name"><span class="row-title">${multPill(r)}${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span></span><span class="row-sig ${byAcc() ? SIGNALS[r.acc.signal].cls : rt.cls}">${byAcc() ? SIGNALS[r.acc.signal].label : rt.label}${typeLabel(r.coin.id)}${rowNote(r) ? `<span class="row-odds"> · ${rowNote(r)}</span>` : ""}</span></span>
+          <span class="row-name"><span class="row-title">${multPill(r)}${esc(r.coin.name)} <span class="muted">${esc(r.coin.symbol.toUpperCase())}</span>${walletMark(r.coin.id)}</span><span class="row-sig ${byAcc() ? SIGNALS[r.acc.signal].cls : rt.cls}">${byAcc() ? SIGNALS[r.acc.signal].label : rt.label}${typeLabel(r.coin.id)}${rowNote(r) ? `<span class="row-odds"> · ${rowNote(r)}</span>` : ""}</span></span>
           <span class="row-price">${fmtPrice(r.price)}</span>
           <span class="meter"><span class="${byAcc() ? SIGNALS[r.acc.signal].cls : rt.cls}" style="width:${Math.max(3, r.score)}%"></span></span>
           ${badge(r)}
@@ -438,7 +439,7 @@ function renderList() {
       })
       .join("") +
     (state.skipped.length && !f && state.types.all === "all"
-      ? `<p class="fine">Not scored: ${state.skipped.map((s) => `${esc(s.skip.name)} (${esc(s.why)})`).join(", ")}.</p>`
+      ? `<p class="fine">Not scored: ${state.skipped.map((s) => `${esc(s.skip.name)}${walletMark(s.skip.id)} (${esc(s.why)})`).join(", ")}.</p>`
       : "");
 }
 
@@ -467,6 +468,7 @@ function renderDetail() {
       <div class="detail-sub muted">${fmtPrice(r.price)} · #${r.coin.market_cap_rank} by market cap${vs200 !== null ? ` · ${Math.abs(vs200).toFixed(0)}% ${vs200 >= 0 ? "above" : "below"} its 200-day average` : ""}</div>
     </div>
     ${kindsReady() ? `<div class="mtags types-line">${newer(r) ? `<span class="mtag t-new">New coin</span>` : ""}${typeTags(r.coin.id)}</div>` : ""}
+    ${walletLine(r.coin.id)}
     <div class="xbox">
       <h3>Potential multiplier</h3>
       <label>Your entry price, $ <input id="entry" type="number" inputmode="decimal" min="0" step="any" placeholder="${r.price}" value="${entryFor(r.coin.id) ?? ""}"></label>
@@ -660,7 +662,7 @@ function newCard(r, i) {
   return `<div class="pick ${state.selected === r.coin.id ? "sel" : ""}" data-id="${esc(r.coin.id)}" role="button" tabindex="0">
     <span class="rank">${i + 1}</span>
     <img src="${esc(r.coin.image)}" alt="">
-    <span class="pick-name">${esc(r.coin.name)}<span class="pick-sub muted">${esc(r.coin.symbol.toUpperCase())} · ${fmtPrice(r.price)}</span></span>
+    <span class="pick-name">${esc(r.coin.name)}${walletMark(r.coin.id)}<span class="pick-sub muted">${esc(r.coin.symbol.toUpperCase())} · ${fmtPrice(r.price)}</span></span>
     ${badge(r)}
     <span class="pick-body">
       <span class="mtags">${typeTags(r.coin.id)}<span class="mtag">${pricesFor(r.acc.days)}</span>${out !== null && out < 90 ? `<span class="mtag t-warn">${100 - out}% of tokens not released yet</span>` : ""}</span>
@@ -688,7 +690,7 @@ function renderNew(busy = "") {
     <div class="picks">${list.map(newCard).join("")}</div>
     ${young.length ? `<h3>Too new to score</h3>
       <p class="muted small">In the top 100, but with under 4 months of prices, so there's nothing reliable to measure.</p>
-      <ul class="young">${young.map((c) => `<li><img src="${esc(c.image)}" alt=""><a href="https://www.coingecko.com/en/coins/${encodeURIComponent(c.id)}" target="_blank" rel="noopener">${esc(c.name)}</a> <span class="muted">${esc(c.symbol.toUpperCase())} · ${fmtPrice(c.current_price)}${typeLabel(c.id)}</span></li>`).join("")}</ul>` : ""}
+      <ul class="young">${young.map((c) => `<li><img src="${esc(c.image)}" alt=""><a href="https://www.coingecko.com/en/coins/${encodeURIComponent(c.id)}" target="_blank" rel="noopener">${esc(c.name)}</a>${walletMark(c.id)} <span class="muted">${esc(c.symbol.toUpperCase())} · ${fmtPrice(c.current_price)}${typeLabel(c.id)}</span></li>`).join("")}</ul>` : ""}
     <p class="fine">The × figures are what-if sums, not predictions. Releasing more tokens can push a price down.</p>`;
 }
 
@@ -821,6 +823,7 @@ function mountLiveChart() {
 
 mountLiveChart();
 loadKinds(() => { if (state.results.length) render(); });
+loadPlaces(() => { if (state.results.length) render(); });
 loadMemes(() => { if (state.mode === "memes") renderMemes(); });
 loadTrack(() => { renderTrack(); if (state.regime) renderMarket(); });
 renderBell();

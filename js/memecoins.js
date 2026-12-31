@@ -2,6 +2,7 @@
 // regenerated every 6 hours by the GitHub workflow running scanner/scan.mjs).
 // Shows only coins that pass every rule, plus a folded "nearly passing" list.
 
+import { memeMark, memeLine } from "./walletguide.js";
 import { byHighest } from "./multiple.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -65,7 +66,7 @@ function card(c) {
   return `<button class="mcard" data-meme="${esc(c.mint)}">
     ${logo(c)}
     <span class="mmain">
-      <span class="mname">${esc(c.name)} <span class="muted">${esc(c.symbol)}</span></span>
+      <span class="mname">${esc(c.name)} <span class="muted">${esc(c.symbol)}</span>${memeMark()}</span>
       <span class="mtags">${tag}${streak}${warn}</span>
       <span class="mwhy">${esc(highlight(c))}</span>
     </span>
@@ -75,7 +76,7 @@ function card(c) {
 
 function nearRow(c) {
   const miss = c.failed.map(short).join(", ");
-  return `<button class="mnear" data-meme="${esc(c.mint)}">${logo(c, 28)}<span class="mname">${esc(c.name)} <span class="muted">${esc(c.symbol)}</span>${c.list === 1 ? "" : ` <span class="mtag t-new">New</span>`}${c.peakX > 1.2 ? ` <small class="nearx">${xFmt(c.peakX)} to peak</small>` : ""}</span><span class="mmiss">misses: ${esc(miss)}</span></button>`;
+  return `<button class="mnear" data-meme="${esc(c.mint)}">${logo(c, 28)}<span class="mname">${esc(c.name)} <span class="muted">${esc(c.symbol)}</span>${memeMark()}${c.list === 1 ? "" : ` <span class="mtag t-new">New</span>`}${c.peakX > 1.2 ? ` <small class="nearx">${xFmt(c.peakX)} to peak</small>` : ""}</span><span class="mmiss">misses: ${esc(miss)}</span></button>`;
 }
 
 const group = (title, about, coins, none) => `<h3 class="mgroup">${title} <span class="muted">${coins.length}</span></h3><p class="muted small">${coins.length ? about : none}</p><div class="mlist">${coins.map(card).join("")}</div>`;
@@ -123,6 +124,7 @@ function renderMemeDetail() {
       <button class="close" aria-label="Close">×</button>
       <div class="detail-sub muted">${c.list === 1 ? "Established memecoin" : "New coin that survived its launch"} · market value ${usd(c.mcap)} · liquidity ${usd(c.liq)}${c.launchpad ? ` · ${esc(c.launchpad)}` : ""}</div>
     </div>
+    ${memeLine()}
     ${c.peakX > 1.2 ? `<div class="mupside"><b>Back to its peak: about ${xFmt(c.peakX)} from today</b><span>Its highest price was in ${monthYear(c.peakDate)}. Most memecoins never get back to their peak, so treat this as the best case, not a target.</span></div>` : ""}
     <div class="mlinks">
       <a class="btn" href="https://dexscreener.com/solana/${esc(c.mint)}" target="_blank" rel="noopener">Chart</a>

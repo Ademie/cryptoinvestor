@@ -545,3 +545,13 @@ body[data-mode="portfolio"] :is(#alert-btn, #mode-help) { display: none; }
 .wnets dt { color: var(--text-secondary); }
 .wnets dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 @media (max-width: 480px) { .wnets > div { grid-template-columns: 110px 1fr; } }
+.wnets dd span { font-weight: 400; color: var(--text-secondary); }
+#wallet-guide h3 { font-size: 14px; margin: 14px 0 0; }
+
+/* the wallet each coin goes in */
+.wmark { display: inline-block; padding: 0 6px; border-radius: 6px; background: var(--surface-2); color: var(--text-secondary); font-size: 11px; font-weight: 600; line-height: 17px; white-space: nowrap; vertical-align: 1px; }
+.wmark.trust { width: 14px; height: 16px; padding: 0; border-radius: 0; background: url("trustwallet.svg") center / contain no-repeat; vertical-align: -2px; flex: none; }
+.pick-name .wmark.trust { align-self: center; }
+.wline { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; font-size: 14px; }
+.wline .wmark { margin-top: 2px; }
+@media (prefers-color-scheme: dark) { .wmark.trust { background-color: #fff; border-radius: 4px; background-size: 11px 13px; } }
